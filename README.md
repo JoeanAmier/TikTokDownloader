@@ -24,7 +24,6 @@
 </div>
 <hr>
 <p>⚠️ 项目计划在 <code>6.0</code> 版本进行彻底重构，预期重构完成后支持 <code>GUI</code> 或者 <code>WebUI</code>！</p>
-<p>⚠️ 为确保项目合法合规，本项目的加密参数算法不再维护；如因平台更新导致部分功能无法正常使用，请自行准备加密参数生成代码，配置方法请查阅 <a href="https://github.com/JoeanAmier/TikTokDownloader/wiki/Documentation#%E5%8A%A0%E5%AF%86%E5%8F%82%E6%95%B0%E7%94%9F%E6%88%90%E4%BB%A3%E7%A0%81%E9%85%8D%E7%BD%AE">文档</a>！</p>
 <hr>
 
 # 📝 项目功能
@@ -329,14 +328,6 @@ A: 由于权限限制，您无法直接触发主仓库的 Actions。请通过 Fo
 <p><a href="https://www.swiftproxy.net/?ref=TikTokDownloader"><img src="docs/AD/Swiftproxy_CN_AD.png" alt="Swiftproxy"></a></p>
 <p>接入覆盖全球的 8000万+ 住宅 IP，专为 TikTok / 抖音数据采集与下载优化，<a href="https://www.swiftproxy.net/?ref=TikTokDownloader">Swiftproxy</a> 可有效降低限流与封禁风险，保障下载稳定性与自动轮换。</p>
 <p>优惠码：PROXY90（9折）</p>
-
-***
-
-## SX.ORG
-
-<p><a href="https://sx.org/c/TTD3"><img src="docs/AD/SX.ORG_CN.jpg" alt="SX.ORG" width="700" height="350"></a></p>
-<p>接入覆盖全球 200+ 国家及地区的 1000万+ 纯净住宅 IP 池，专为自动化、多账号防关联与数据采集打造，SX.ORG 提供超高连通率与严格的黑名单过滤，有效降低限流与封禁风险，保障网络连接的高稳定性与长效防封。</p>
-<p>专属福利：使用优惠码 TTD3 立即免费领取 3GB 流量，名额有限，点击链接马上体验！专属链接：<a href="https://sx.org/c/TTD3">https://sx.org/c/TTD3</a></p>
 
 ***
 

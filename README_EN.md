@@ -24,7 +24,6 @@
 </div>
 <hr>
 <p>⚠️ The project is planned to be fully refactored in version <code>6.0</code>. Support for a <code>GUI</code> or <code>WebUI</code> is expected after the refactoring is completed.</p>
-<p>⚠️ To ensure compliance with applicable laws and regulations, this project no longer maintains algorithms for generating encryption parameters. If platform updates cause some features to stop functioning properly, please implement your own encryption parameter generation code. For configuration instructions, please refer to the <a href="https://github.com/JoeanAmier/TikTokDownloader/wiki/Documentation#%E5%8A%A0%E5%AF%86%E5%8F%82%E6%95%B0%E7%94%9F%E6%88%90%E4%BB%A3%E7%A0%81%E9%85%8D%E7%BD%AE">documentation</a>.</p>
 <hr>
 
 # 📝 Project Features
@@ -335,14 +334,6 @@ repository to execute the build process
 <p><a href="https://www.swiftproxy.net/?ref=TikTokDownloader"><img src="docs/AD/Swiftproxy_EN_AD.png" alt="Swiftproxy"></a></p>
 <p>Access a global pool of 80M+ residential IPs optimized for TikTok and Douyin data extraction. <a href="https://www.swiftproxy.net/?ref=TikTokDownloader">Swiftproxy</a> helps bypass rate limits, reduce blocks, and ensures stable downloads with seamless IP rotation.</p>
 <p>10% off code: PROXY90</p>
-
-***
-
-## SX.ORG
-
-<p><a href="https://sx.org/c/TTD3"><img src="docs/AD/SX.ORG_EN.jpg" alt="SX.ORG" width="700" height="350"></a></p>
-<p>Access a massive pool of 10M+ clean residential IPs across 200+ countries, built for seamless automation, multi-accounting, and data collection. SX.ORG provides real-time blacklist filtering with 99.9% uptime, effectively minimizing shadowbans and verification checkpoints while keeping your connections stable.</p>
-<p>Special Offer: Use promo code TTD3 to claim your 3GB for free — click the link to start testing right away! Get Started: <a href="https://sx.org/c/TTD3">https://sx.org/c/TTD3</a></p>
 
 ***
 
