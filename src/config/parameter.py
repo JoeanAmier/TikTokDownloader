@@ -296,9 +296,13 @@ class Parameter:
                 k: v for k, v in cookie_dict.items() if k != "_waftokenid"
             }
         elif cookie_str and "_waftokenid" in cookie_str:
-            parsed = cookie_str_to_dict(cookie_str)
-            parsed.pop("_waftokenid", None)
-            cookie_str = cookie_dict_to_str(parsed)
+            parts = [
+                part.strip()
+                for part in cookie_str.split(";")
+                if part.strip()
+                and part.split("=", 1)[0].strip() != "_waftokenid"
+            ]
+            cookie_str = "; ".join(parts)
         return cookie_dict, cookie_str
 
     def __check_cookie(self, cookie: dict | str, name="cookie") -> tuple[dict, str]:
@@ -995,7 +999,7 @@ class Parameter:
                 )
             )
             self.cookie_tiktok_state: bool = self.__check_cookie_state(True)
-            self.__update_download_headers_tiktok()
+            self.set_headers_cookie()
 
     def set_general_params(self, data: dict[str, Any]) -> None:
         for i, j in data.items():

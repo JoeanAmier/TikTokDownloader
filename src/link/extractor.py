@@ -205,7 +205,7 @@ class ExtractorTikTok(Extractor):
             case "detail":
                 return await self.detail(text)
             case "user":
-                return await self.user(text)
+                return await self.user(text, proxy)
             case "mix":
                 return await self.mix(text)
             case "live":
@@ -223,24 +223,33 @@ class ExtractorTikTok(Extractor):
     async def user(
         self,
         urls: str,
+        proxy: str | None = None,
     ) -> list[str]:
         link = self.extract_info(self.account_link, urls, 1)
         result = []
         for i in link:
             if sec_uid := await self.get_html_data(i, self.SEC_UID):
                 result.append(sec_uid)
-            elif sec_uid := await self._get_sec_uid_by_api(i):
+            elif sec_uid := await self._get_sec_uid_by_api(i, proxy):
                 result.append(sec_uid)
         return result
 
-    async def _get_sec_uid_by_api(self, url: str) -> str:
+    async def _get_sec_uid_by_api(
+        self,
+        url: str,
+        proxy: str | None = None,
+    ) -> str:
         """Fallback to InfoTikTok JSON API when profile HTML is blocked by SlardarWAF."""
         from src.interface.info_tiktok import InfoTikTok
 
         unique_id = url.rstrip("/").split("/@")[-1].split("?")[0]
         if not unique_id:
             return ""
-        info = await InfoTikTok(self.params, unique_id=unique_id).run()
+        info = await InfoTikTok(
+            self.params,
+            proxy=proxy,
+            unique_id=unique_id,
+        ).run()
         return info.get("user", {}).get("secUid", "") if info else ""
 
     def __extract_detail(
