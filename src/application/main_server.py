@@ -683,16 +683,22 @@ class APIServer(TikTok):
 
     async def handle_info_tiktok(self, extract: InfoTikTokModel):
         unique_id = self._normalize_tiktok_unique_id(extract.unique_id)
-        if not unique_id and not extract.sec_user_id:
+        sec_user_id = extract.sec_user_id.strip()
+        if not unique_id and not sec_user_id:
             return self.failed_response(
                 extract,
                 _("参数 unique_id 和 sec_user_id 不能同时为空！"),
+            )
+        if unique_id and sec_user_id:
+            return self.failed_response(
+                extract,
+                _("参数 unique_id 和 sec_user_id 只能二选一！"),
             )
         if data := await self._get_info_data_tiktok(
             cookie=extract.cookie,
             proxy=extract.proxy,
             unique_id=unique_id,
-            sec_user_id=extract.sec_user_id,
+            sec_user_id=sec_user_id,
         ):
             if extract.source:
                 return self.success_response(extract, data)
@@ -705,7 +711,7 @@ class APIServer(TikTok):
     @staticmethod
     def _normalize_tiktok_unique_id(raw: str) -> str:
         value = raw.strip()
-        if value.startswith(("http://", "https://")):
+        if value.lower().startswith(("http://", "https://")):
             path = urlparse(value).path.strip("/")
             first_segment = path.split("/")[0] if path else ""
             return first_segment.lstrip("@")
@@ -725,7 +731,9 @@ class APIServer(TikTok):
             "private_account": user.get("privateAccount", False),
             "follower_count": int(stats.get("followerCount", 0) or 0),
             "following_count": int(stats.get("followingCount", 0) or 0),
-            "heart_count": int(stats.get("heartCount", 0) or 0),
+            "heart_count": int(
+                stats.get("heartCount") or stats.get("heart") or 0
+            ),
             "video_count": int(stats.get("videoCount", 0) or 0),
             "digg_count": int(stats.get("diggCount", 0) or 0),
             "friend_count": int(stats.get("friendCount", 0) or 0),
