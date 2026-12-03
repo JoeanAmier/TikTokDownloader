@@ -289,11 +289,21 @@ class Parameter:
         self,
         cookie: dict | str,
     ) -> tuple[dict, str]:
-        # if isinstance(cookie, str):
-        #     self.console.print(
-        #         "参数 cookie_tiktok 应为字典格式！请修改配置文件后重新运行程序！",
-        #         style=ERROR)
-        return self.__check_cookie(cookie, name="cookie_tiktok")
+        # Strip browser-bound WAF token (_waftokenid) that causes 403 in curl_cffi
+        cookie_dict, cookie_str = self.__check_cookie(cookie, name="cookie_tiktok")
+        if cookie_dict:
+            cookie_dict = {
+                k: v for k, v in cookie_dict.items() if k != "_waftokenid"
+            }
+        elif cookie_str and "_waftokenid" in cookie_str:
+            parts = [
+                part.strip()
+                for part in cookie_str.split(";")
+                if part.strip()
+                and part.split("=", 1)[0].strip() != "_waftokenid"
+            ]
+            cookie_str = "; ".join(parts)
+        return cookie_dict, cookie_str
 
     def __check_cookie(self, cookie: dict | str, name="cookie") -> tuple[dict, str]:
         if isinstance(cookie, dict):
@@ -989,7 +999,7 @@ class Parameter:
                 )
             )
             self.cookie_tiktok_state: bool = self.__check_cookie_state(True)
-            self.__update_download_headers_tiktok()
+            self.set_headers_cookie()
 
     def set_general_params(self, data: dict[str, Any]) -> None:
         for i, j in data.items():
