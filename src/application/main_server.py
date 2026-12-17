@@ -1,5 +1,6 @@
 from textwrap import dedent
 from typing import TYPE_CHECKING
+from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import RedirectResponse
@@ -21,6 +22,7 @@ from ..models import (
     Detail,
     DetailTikTok,
     GeneralSearch,
+    InfoTikTokModel,
     Live,
     LiveSearch,
     LiveTikTok,
@@ -536,6 +538,28 @@ class APIServer(TikTok):
             )
 
         @self.server.post(
+            "/tiktok/info",
+            summary=_("获取 TikTok 账号信息"),
+            description=_(
+                dedent("""
+                **参数**:
+
+                - **cookie**: TikTok Cookie；可选参数
+                - **proxy**: 代理；可选参数
+                - **source**: 是否返回原始响应数据；可选参数，默认值：False
+                - **unique_id**: TikTok 用户名或主页链接；与 sec_user_id 二选一
+                - **sec_user_id**: TikTok 账号 secUid；可选参数
+                """)
+            ),
+            tags=["TikTok"],
+            response_model=DataResponse,
+        )
+        async def handle_info_tiktok(
+            extract: InfoTikTokModel, token: str = Depends(token_dependency)
+        ):
+            return await self.handle_info_tiktok(extract)
+
+        @self.server.post(
             "/tiktok/detail",
             summary=_("获取单个作品数据"),
             description=_(
@@ -656,6 +680,64 @@ class APIServer(TikTok):
                 *(data, None) if any(data) else (None, _("搜索结果为空！")),
             )
         return self.failed_response(extract)
+
+    async def handle_info_tiktok(self, extract: InfoTikTokModel):
+        unique_id = self._normalize_tiktok_unique_id(extract.unique_id)
+        sec_user_id = extract.sec_user_id.strip()
+        if not unique_id and not sec_user_id:
+            return self.failed_response(
+                extract,
+                _("参数 unique_id 和 sec_user_id 不能同时为空！"),
+            )
+        if unique_id and sec_user_id:
+            return self.failed_response(
+                extract,
+                _("参数 unique_id 和 sec_user_id 只能二选一！"),
+            )
+        if data := await self._get_info_data_tiktok(
+            cookie=extract.cookie,
+            proxy=extract.proxy,
+            unique_id=unique_id,
+            sec_user_id=sec_user_id,
+        ):
+            if extract.source:
+                return self.success_response(extract, data)
+            return self.success_response(
+                extract,
+                self._extract_tiktok_creator_summary(data),
+            )
+        return self.failed_response(extract)
+
+    @staticmethod
+    def _normalize_tiktok_unique_id(raw: str) -> str:
+        value = raw.strip()
+        if value.lower().startswith(("http://", "https://")):
+            path = urlparse(value).path.strip("/")
+            first_segment = path.split("/")[0] if path else ""
+            return first_segment.lstrip("@")
+        return value.lstrip("@").split("?")[0].split("/")[0]
+
+    @staticmethod
+    def _extract_tiktok_creator_summary(info: dict) -> dict:
+        user = info.get("user", {})
+        stats = info.get("statsV2") or info.get("stats") or {}
+        return {
+            "unique_id": user.get("uniqueId", ""),
+            "nickname": user.get("nickname", ""),
+            "uid": user.get("id", ""),
+            "sec_uid": user.get("secUid", ""),
+            "bio": user.get("signature", ""),
+            "verified": user.get("verified", False),
+            "private_account": user.get("privateAccount", False),
+            "follower_count": int(stats.get("followerCount", 0) or 0),
+            "following_count": int(stats.get("followingCount", 0) or 0),
+            "heart_count": int(
+                stats.get("heartCount") or stats.get("heart") or 0
+            ),
+            "video_count": int(stats.get("videoCount", 0) or 0),
+            "digg_count": int(stats.get("diggCount", 0) or 0),
+            "friend_count": int(stats.get("friendCount", 0) or 0),
+        }
 
     async def handle_detail(
         self,

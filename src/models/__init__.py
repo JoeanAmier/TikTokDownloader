@@ -8,6 +8,7 @@ from .search import (
 from .settings import Settings
 from .share import ShortUrl
 from .detail import Detail, DetailTikTok
+from .info import InfoTikTokModel
 from .account import Account, AccountTiktok
 from .comment import Comment
 from .reply import Reply
@@ -25,6 +26,7 @@ __all__ = (
     "ShortUrl",
     "Detail",
     "DetailTikTok",
+    "InfoTikTokModel",
     "Account",
     "AccountTiktok",
     "Comment",
