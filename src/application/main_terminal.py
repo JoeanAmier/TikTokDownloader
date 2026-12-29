@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from platform import system
 from time import time
@@ -292,12 +292,63 @@ class TikTok:
         self,
         select="",
     ):
+        earliest = self._inquire_recent_earliest() if not self.run_command else ""
         await self.__secondary_menu(
             _("请选择账号链接来源"),
             function=self.__function_account_tiktok,
             select=select or safe_pop(self.run_command),
+            earliest=earliest,
         )
         self.logger.info(_("已退出批量下载账号作品(TikTok)模式"))
+
+    def _inquire_recent_earliest(self) -> str:
+        """询问下载范围，若选择“最近更新”则返回最早发布日期字符串(YYYY/MM/DD)，否则返回空字符串。
+
+        返回值最终传入 Account 接口的 earliest 参数：
+        - 接口层会根据该日期提前停止翻页(early_stop)，请求量大幅减少；
+        - 提取层会按发布日期过滤作品，仅下载范围内的新作品。
+        """
+        while True:
+            choice = choose(
+                _("请选择作品下载范围"),
+                (
+                    _("全部作品"),
+                    _("最近更新的作品(自定义天数，批量获取多账号最新内容推荐使用)"),
+                ),
+                self.console,
+            ).strip()
+            if choice.upper() == "Q":
+                self.running = False
+                return ""
+            if not choice or choice == "1":
+                return ""
+            if choice == "2":
+                break
+            self.logger.warning(_("输入无效，请输入选项序号 1 或 2！"))
+        while True:
+            try:
+                text = self.console.input(
+                    _("请输入获取最近几天内更新的作品(直接回车默认 3 天): ")
+                ).strip()
+                days = int(text) if text else 3
+                if days <= 0:
+                    self.logger.warning(_("天数需为正整数，请重新输入！"))
+                    continue
+                if days > 3650:
+                    self.logger.warning(_("天数过大(最多支持 3650 天)，请重新输入！"))
+                    continue
+                # 日期过滤为闭区间 [earliest, latest]，包含两端；
+                # “最近 N 天”即今天在内共 N 个自然日，因此最早日期为今天往前 N-1 天
+                earliest_date = date.today() - timedelta(days=days - 1)
+                self.logger.info(
+                    _("本次将获取最近 {days} 天内更新的作品，最早发布日期: {earliest}").format(
+                        days=days,
+                        earliest=earliest_date.strftime("%Y/%m/%d"),
+                    )
+                )
+                return earliest_date.strftime("%Y/%m/%d")
+            except (ValueError, OverflowError):
+                self.logger.warning(_("输入无效，请输入正整数天数！"))
 
     def __summarize_results(self, count: SimpleNamespace, name=_("账号")):
         time_ = time() - count.time
@@ -318,10 +369,12 @@ class TikTok:
         self,
         select="",
     ):
+        earliest = self._inquire_recent_earliest() if not self.run_command else ""
         await self.__secondary_menu(
             _("请选择账号链接来源"),
             function=self.__function_account,
             select=select or safe_pop(self.run_command),
+            earliest=earliest,
         )
         self.logger.info(_("已退出批量下载账号作品(抖音)模式"))
 
@@ -353,22 +406,26 @@ class TikTok:
 
     async def account_detail_batch(
         self,
-        *args,
+        earliest="",
+        **kwargs,
     ):
         await self.__account_detail_batch(
             self.accounts,
             "accounts_urls",
             False,
+            earliest=earliest,
         )
 
     async def account_detail_batch_tiktok(
         self,
-        *args,
+        earliest="",
+        **kwargs,
     ):
         await self.__account_detail_batch(
             self.accounts_tiktok,
             "accounts_urls_tiktok",
             True,
+            earliest=earliest,
         )
 
     async def __account_detail_batch(
@@ -376,6 +433,7 @@ class TikTok:
         accounts: list[SimpleNamespace],
         params_name: str,
         tiktok: bool,
+        earliest: str = "",
     ) -> None:
         count = SimpleNamespace(time=time(), success=0, failed=0)
         self.logger.info(
@@ -399,9 +457,19 @@ class TikTok:
                 )
                 count.failed += 1
                 continue
+            overrides = {"sec_user_id": sec_user_id}
+            if earliest:
+                if getattr(data, "tab", "") == "favorite":
+                    self.logger.warning(
+                        _(
+                            "账号 {mark} 配置为收藏夹标签页：收藏夹数据不按发布时间排序，无法提前停止翻页，仅下载阶段按日期过滤"
+                        ).format(mark=getattr(data, "mark", "") or sec_user_id)
+                    )
+                # 交互选择的“最近 N 天”优先于配置文件中账号的 earliest 设置
+                overrides["earliest"] = earliest
             if not await self.deal_account_detail(
                 index,
-                **vars(data) | {"sec_user_id": sec_user_id},
+                **vars(data) | overrides,
                 tiktok=tiktok,
             ):
                 count.failed += 1
@@ -429,7 +497,8 @@ class TikTok:
 
     async def account_detail_inquire(
         self,
-        *args,
+        earliest="",
+        **kwargs,
     ):
         while url := self._inquire_input(_("账号主页")):
             links = await self.links.run(url, "user")
@@ -441,12 +510,14 @@ class TikTok:
             await self.__account_detail_handle(
                 links,
                 False,
-                *args,
+                earliest=earliest,
+                **kwargs,
             )
 
     async def account_detail_inquire_tiktok(
         self,
-        *args,
+        earliest="",
+        **kwargs,
     ):
         while url := self._inquire_input(_("账号主页")):
             links = await self.links_tiktok.run(url, "user")
@@ -458,17 +529,22 @@ class TikTok:
             await self.__account_detail_handle(
                 links,
                 True,
-                *args,
+                earliest=earliest,
+                **kwargs,
             )
 
     async def account_detail_txt(
         self,
+        earliest="",
+        **kwargs,
     ):
         await self._read_from_txt(
             tiktok=False,
             type_="user",
             error=_("从文本文档提取账号 sec_user_id 失败"),
             callback=self.__account_detail_handle,
+            earliest=earliest,
+            **kwargs,
         )
 
     async def _read_from_txt(
@@ -501,12 +577,16 @@ class TikTok:
 
     async def account_detail_txt_tiktok(
         self,
+        earliest="",
+        **kwargs,
     ):
         await self._read_from_txt(
             tiktok=True,
             type_="user",
             error=_("从文本文档提取账号 sec_user_id 失败"),
             callback=self.__account_detail_handle,
+            earliest=earliest,
+            **kwargs,
         )
 
     async def __account_detail_handle(
