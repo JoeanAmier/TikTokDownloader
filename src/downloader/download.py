@@ -417,8 +417,18 @@ class Downloader:
     def is_exists(path: Path) -> bool:
         return path.exists()
 
+    def _check_existing_media(self, path: Path) -> bool:
+        if not self.is_exists(path):
+            if path.suffix != ".mp4":
+                return False
+            path = path.with_suffix(".mov")
+            if not path.is_file():
+                return False
+        self.log.info(f"文件路径: {path.resolve()}", False)
+        return True
+
     async def is_skip(self, id_: str, path: Path) -> bool:
-        return await self.is_downloaded(id_) or self.is_exists(path)
+        return await self.is_downloaded(id_) or self._check_existing_media(path)
 
     async def download_image(
         self,
@@ -451,13 +461,14 @@ class Downloader:
                     )
                 )
                 break
-            elif self.is_exists(p := actual_root.with_name(f"{name}_{index}.{suffix}")):
+            elif self._check_existing_media(
+                p := actual_root.with_name(f"{name}_{index}.{suffix}")
+            ):
                 self.log.info(
                     _("【{type}】{name}_{index} 文件已存在，跳过下载").format(
                         type=type_, name=name, index=index
                     )
                 )
-                self.log.info(f"文件路径: {p.resolve()}", False)
                 skipped.add(id_)
                 continue
             tasks.append(
@@ -501,7 +512,6 @@ class Downloader:
                     type=type_, name=name
                 )
             )
-            self.log.info(f"文件路径: {p.resolve()}", False)
             skipped.add(id_)
             return
         tasks.append(

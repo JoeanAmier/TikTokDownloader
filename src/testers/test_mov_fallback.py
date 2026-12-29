@@ -70,3 +70,36 @@ def test_unknown_content_type_still_warns():
     result = downloader._extract_content({"Content-Type": "video/unknown"}, "mp4")
     assert result == (0, "mp4")
     downloader.log.warning.assert_called_once()
+
+
+@pytest.mark.parametrize("live", [True, False])
+def test_existing_mov_skips_download_without_record(tmp_path, live):
+    downloader = Downloader.__new__(Downloader)
+    downloader.log = Mock()
+    downloader.recorder = SimpleNamespace(has_id=AsyncMock(return_value=False))
+    existing = tmp_path / ("clip_1.mov" if live else "clip.mov")
+    existing.write_bytes(MOV)
+    tasks, skipped = [], set()
+    params = {
+        "tasks": tasks,
+        "name": "clip",
+        "id_": "123",
+        "skipped": skipped,
+        "temp_root": tmp_path / "cache" / "clip",
+        "actual_root": tmp_path / "clip",
+    }
+    if live:
+        asyncio.run(
+            downloader.download_image(
+                **params,
+                suffix="mp4",
+                type_=_("实况"),
+                item={"downloads": ["first", "second"]},
+            )
+        )
+        assert [task[2] for task in tasks] == [tmp_path / "clip_2.mp4"]
+    else:
+        asyncio.run(downloader.download_video(**params, item={"downloads": "video"}))
+        assert tasks == []
+    assert skipped == {"123"}
+    assert existing.read_bytes() == MOV
