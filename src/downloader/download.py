@@ -59,6 +59,7 @@ class Downloader:
         "audio/mpeg": "mp3",
         "application/octet-stream": "mp4",
     }
+    MUSIC_MP4_SUFFIX = ".music.mp4"
     WRITE_BUFFER_SIZE = 1024 * 1024 * 100
 
     def __init__(
@@ -604,7 +605,23 @@ class Downloader:
         switch: bool = False,
     ) -> bool:
         """未传入 switch 参数则判断音乐下载开关设置"""
-        return all((switch or self.music, url, not self.is_exists(path)))
+        if not (switch or self.music) or not url:
+            return False
+        return not any(
+            self.is_exists(candidate)
+            for candidate in (
+                path,
+                path.with_suffix(".m4a"),
+                path.with_suffix(self.MUSIC_MP4_SUFFIX),
+            )
+        )
+
+    @classmethod
+    def _output_path(cls, path: Path, suffix: str) -> Path:
+        # 配乐任务预设为 mp3，实际返回 MP4 时不能覆盖同名作品视频。
+        if path.suffix == ".mp3" and suffix == "mp4":
+            return path.with_suffix(cls.MUSIC_MP4_SUFFIX)
+        return path.with_suffix(f".{suffix}")
 
     @Retry.retry
     async def request_file(
@@ -667,9 +684,7 @@ class Downloader:
                     case 1:
                         return await self.download_file(
                             temp,
-                            actual.with_suffix(
-                                f".{suffix}",
-                            ),
+                            self._output_path(actual, suffix),
                             show,
                             id_,
                             response,
