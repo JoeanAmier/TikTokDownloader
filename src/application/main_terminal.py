@@ -292,7 +292,7 @@ class TikTok:
         self,
         select="",
     ):
-        earliest = self._inquire_recent_earliest()
+        earliest = self._inquire_recent_earliest() if self.run_command is None else ""
         await self.__secondary_menu(
             _("请选择账号链接来源"),
             function=self.__function_account_tiktok,
@@ -308,16 +308,23 @@ class TikTok:
         - 接口层会根据该日期提前停止翻页(early_stop)，请求量大幅减少；
         - 提取层会按发布日期过滤作品，仅下载范围内的新作品。
         """
-        choice = choose(
-            _("请选择作品下载范围"),
-            (
-                _("全部作品"),
-                _("最近更新的作品(自定义天数，批量获取多账号最新内容推荐使用)"),
-            ),
-            self.console,
-        )
-        if choice.strip() != "2":
-            return ""
+        while True:
+            choice = choose(
+                _("请选择作品下载范围"),
+                (
+                    _("全部作品"),
+                    _("最近更新的作品(自定义天数，批量获取多账号最新内容推荐使用)"),
+                ),
+                self.console,
+            ).strip()
+            if choice.upper() == "Q":
+                self.running = False
+                return ""
+            if not choice or choice == "1":
+                return ""
+            if choice == "2":
+                break
+            self.logger.warning(_("输入无效，请输入选项序号 1 或 2！"))
         while True:
             try:
                 text = self.console.input(
@@ -327,17 +334,20 @@ class TikTok:
                 if days <= 0:
                     self.logger.warning(_("天数需为正整数，请重新输入！"))
                     continue
-                earliest = (date.today() - timedelta(days=days)).strftime(
-                    "%Y/%m/%d"
-                )
+                if days > 3650:
+                    self.logger.warning(_("天数过大(最多支持 3650 天)，请重新输入！"))
+                    continue
+                # 日期过滤为闭区间 [earliest, latest]，包含两端；
+                # “最近 N 天”即今天在内共 N 个自然日，因此最早日期为今天往前 N-1 天
+                earliest_date = date.today() - timedelta(days=days - 1)
                 self.logger.info(
                     _("本次将获取最近 {days} 天内更新的作品，最早发布日期: {earliest}").format(
                         days=days,
-                        earliest=earliest,
+                        earliest=earliest_date.strftime("%Y/%m/%d"),
                     )
                 )
-                return earliest
-            except ValueError:
+                return earliest_date.strftime("%Y/%m/%d")
+            except (ValueError, OverflowError):
                 self.logger.warning(_("输入无效，请输入正整数天数！"))
 
     def __summarize_results(self, count: SimpleNamespace, name=_("账号")):
@@ -359,7 +369,7 @@ class TikTok:
         self,
         select="",
     ):
-        earliest = self._inquire_recent_earliest()
+        earliest = self._inquire_recent_earliest() if self.run_command is None else ""
         await self.__secondary_menu(
             _("请选择账号链接来源"),
             function=self.__function_account,
@@ -449,6 +459,12 @@ class TikTok:
                 continue
             overrides = {"sec_user_id": sec_user_id}
             if earliest:
+                if getattr(data, "tab", "") == "favorite":
+                    self.logger.warning(
+                        _(
+                            "账号 {mark} 配置为收藏夹标签页：收藏夹数据不按发布时间排序，无法提前停止翻页，仅下载阶段按日期过滤"
+                        ).format(mark=getattr(data, "mark", "") or sec_user_id)
+                    )
                 # 交互选择的“最近 N 天”优先于配置文件中账号的 earliest 设置
                 overrides["earliest"] = earliest
             if not await self.deal_account_detail(

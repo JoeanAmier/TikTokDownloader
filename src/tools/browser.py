@@ -162,13 +162,15 @@ class Browser:
 
 match platform:
     case "darwin":
-        from rookiepy import safari
+        if ROOKIEPY_AVAILABLE:
+            from rookiepy import safari
 
-        Browser.SUPPORT_BROWSER |= {
-            "Safari": (safari, "macOS"),
-        }
+            Browser.SUPPORT_BROWSER |= {
+                "Safari": (safari, "macOS"),
+            }
     case "linux":
-        Browser.SUPPORT_BROWSER.pop("OperaGX")
+        if ROOKIEPY_AVAILABLE:
+            Browser.SUPPORT_BROWSER.pop("OperaGX")
     case "win32":
         pass
     case _:

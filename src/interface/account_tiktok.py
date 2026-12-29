@@ -115,7 +115,7 @@ class AccountTikTok(
             data=data,
             method=method,
             headers=headers,
-            callback=callback,
+            callback=callback or self.early_stop,
             *args,
             **kwargs,
         )
