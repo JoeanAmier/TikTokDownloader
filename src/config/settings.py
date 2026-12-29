@@ -170,7 +170,7 @@ class Settings:
         self.compatible()
         try:
             if self.path.exists():
-                with self.path.open("r", encoding=self.encode) as f:
+                with self.path.open("r", encoding="UTF-8-SIG") as f:
                     return self.__check(load(f))
             return self.__create()  # 生成的默认配置文件必须设置 cookie 才可以正常运行
         except JSONDecodeError:
