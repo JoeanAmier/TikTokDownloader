@@ -292,7 +292,7 @@ class TikTok:
         self,
         select="",
     ):
-        earliest = self._inquire_recent_earliest() if self.run_command is None else ""
+        earliest = self._inquire_recent_earliest() if not self.run_command else ""
         await self.__secondary_menu(
             _("请选择账号链接来源"),
             function=self.__function_account_tiktok,
@@ -369,7 +369,7 @@ class TikTok:
         self,
         select="",
     ):
-        earliest = self._inquire_recent_earliest() if self.run_command is None else ""
+        earliest = self._inquire_recent_earliest() if not self.run_command else ""
         await self.__secondary_menu(
             _("请选择账号链接来源"),
             function=self.__function_account,
