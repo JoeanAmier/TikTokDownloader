@@ -21,6 +21,8 @@ from rich.progress import (
 )
 
 from ..custom import (
+    FILE_SIGNATURES,
+    FILE_SIGNATURES_LENGTH,
     MAX_WORKERS,
     PROGRESS,
 )
@@ -750,6 +752,15 @@ class Downloader:
             # self.delete_file(cache)
             await self.recorder.delete_id(id_)
             return False
+        if actual.suffix == ".mp4" and not response.headers.get("Content-Type"):
+            # 断点续传的响应可能不含文件头，写完后再检查完整缓存。
+            async with open(cache, "rb") as f:
+                header = await f.read(FILE_SIGNATURES_LENGTH)
+            if any(
+                ext == "mov" and header.startswith(signature, offset)
+                for offset, signature, ext in FILE_SIGNATURES
+            ):
+                actual = actual.with_suffix(".mov")
         self.save_file(cache, actual)
         self.log.info(_("{show} 文件下载成功").format(show=show))
         self.log.info(f"文件路径 {actual.resolve()}", False)
@@ -954,12 +965,8 @@ class Downloader:
         headers: dict,
         suffix: str,
     ) -> tuple[int, str]:
-        suffix = (
-            self.__extract_type(
-                headers.get("Content-Type"),
-            )
-            or suffix
-        )
+        if content_type := headers.get("Content-Type"):
+            suffix = self.__extract_type(content_type) or suffix
         length = headers.get(
             "Content-Length",
             0,
