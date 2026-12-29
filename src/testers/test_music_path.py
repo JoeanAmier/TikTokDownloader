@@ -1,23 +1,13 @@
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
 
 from src.downloader import Downloader
 
 
-@pytest.mark.parametrize("music_first", [True, False])
-@pytest.mark.parametrize(
-    "content_type, expected",
-    [
-        ("video/mp4", "demo.v1.music.mp4"),
-        ("application/octet-stream", "demo.v1.music.mp4"),
-        ("audio/mp4", "demo.v1.m4a"),
-        ("audio/mpeg", "demo.v1.mp3"),
-    ],
-)
-def test_music_preserves_video(tmp_path, content_type, expected, music_first):
+def make_downloader(content_type):
     async def request(method, url, **kwargs):
         is_music = url.endswith("/music")
 
@@ -42,7 +32,23 @@ def test_music_preserves_video(tmp_path, content_type, expected, music_first):
     downloader.chunk = 1024
     downloader.truncate = 50
     downloader.music = True
+    return downloader
 
+
+@pytest.mark.parametrize("music_first", [True, False])
+@pytest.mark.parametrize(
+    "content_type, expected",
+    [
+        ("video/mp4", "Music/demo.v1.mp4"),
+        ("application/octet-stream", "Music/demo.v1.mp4"),
+        ("audio/mp4", "demo.v1.m4a"),
+        ("audio/mpeg", "demo.v1.mp3"),
+    ],
+)
+def test_music_preserves_video(tmp_path, content_type, expected, music_first):
+    downloader = make_downloader(content_type)
+    other_video = tmp_path / "demo.v1.music.mp4"
+    other_video.write_bytes(b"other")
     cache = tmp_path / "cache"
     cache.mkdir()
     tasks = []
@@ -72,6 +78,21 @@ def test_music_preserves_video(tmp_path, content_type, expected, music_first):
     asyncio.run(run())
     assert (tmp_path / "demo.v1.mp4").read_bytes() == b"video"
     assert (tmp_path / expected).read_bytes() == b"music"
+    assert other_video.read_bytes() == b"other"
     tasks.clear()
     downloader.download_music(**params)
     assert tasks == []
+
+
+def test_standalone_mp4_keeps_collection_filename(tmp_path):
+    downloader = make_downloader("video/mp4")
+    downloader.root = tmp_path
+    downloader.cache = tmp_path / "cache"
+    downloader.cache.mkdir()
+    downloader.music = False
+    downloader.generate_music_name = Mock(return_value="track")
+    downloader.general_progress_object = MagicMock()
+    downloader.transcriber = SimpleNamespace(run=AsyncMock())
+    item = {"id": "123", "download": "https://example.invalid/music"}
+    asyncio.run(downloader.run_music([item]))
+    assert (tmp_path / "Music" / "track.mp4").read_bytes() == b"music"
