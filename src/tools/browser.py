@@ -3,18 +3,24 @@ from sys import platform
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
-from rookiepy import (
-    arc,
-    brave,
-    chrome,
-    chromium,
-    edge,
-    firefox,
-    librewolf,
-    opera,
-    opera_gx,
-    vivaldi,
-)
+try:
+    from rookiepy import (
+        arc,
+        brave,
+        chrome,
+        chromium,
+        edge,
+        firefox,
+        librewolf,
+        opera,
+        opera_gx,
+        vivaldi,
+    )
+
+    ROOKIEPY_AVAILABLE = True
+except ImportError:
+    # rookiepy 未安装(如无预编译 wheel 的环境)时禁用“从浏览器读取 Cookie”功能
+    ROOKIEPY_AVAILABLE = False
 
 from ..translation import _
 
@@ -37,7 +43,7 @@ class Browser:
         "Vivaldi": (vivaldi, "Linux, macOS, Windows"),
         "Firefox": (firefox, "Linux, macOS, Windows"),
         "LibreWolf": (librewolf, "Linux, macOS, Windows"),
-    }
+    } if ROOKIEPY_AVAILABLE else {}
     PLATFORM = {
         False: SimpleNamespace(
             name=_("抖音"),
@@ -73,6 +79,11 @@ class Browser:
         tiktok=False,
         select: str = None,
     ):
+        if not ROOKIEPY_AVAILABLE:
+            self.console.warning(
+                _("rookiepy 模块未安装，从浏览器读取 Cookie 功能不可用；请手动复制 Cookie 写入配置文件！"),
+            )
+            return
         if browser := (
             select
             or self.console.input(
