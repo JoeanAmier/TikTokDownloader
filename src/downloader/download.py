@@ -66,6 +66,7 @@ class Downloader:
         params: "Parameter",
         server_mode: bool = False,
     ):
+        self.parameter = params
         self.cleaner = params.CLEANER
         self.client: "AsyncSession" = params.client
         self.client_tiktok: "AsyncSession" = params.client_tiktok
@@ -358,6 +359,8 @@ class Downloader:
                     **params,
                     skipped=count.skipped_live,
                 )
+                if item.get("live_photo_covers") and self.parameter.live_photo_cover:
+                    self.download_live_photo_covers(**params)
             else:
                 raise DownloaderError
             self.download_music(
@@ -441,6 +444,8 @@ class Downloader:
             item["downloads"],
             start=1,
         ):
+            if not img:
+                continue
             if await self.is_downloaded(id_):
                 skipped.add(id_)
                 self.log.info(
@@ -466,6 +471,37 @@ class Downloader:
                     f"【{type_}】{name}_{index}",
                     id_,
                     suffix,
+                )
+            )
+
+    def download_live_photo_covers(
+        self,
+        tasks: list,
+        name: str,
+        item: dict,
+        temp_root: Path,
+        actual_root: Path,
+        **kwargs,
+    ) -> None:
+        pairs = zip(item["downloads"], item["live_photo_covers"])
+        for index, (video, url) in enumerate(pairs, start=1):
+            if not url or url == video:
+                continue
+            stem = f"{name}_{index}_still"
+            if any(
+                self.is_exists(actual_root.with_name(f"{stem}.{suffix}"))
+                for mime, suffix in self.CONTENT_TYPE_MAP.items()
+                if mime.startswith("image/")
+            ):
+                continue
+            tasks.append(
+                (
+                    url,
+                    temp_root.with_name(f"{stem}.jpeg"),
+                    actual_root.with_name(f"{stem}.jpeg"),
+                    f"【封面】{stem}",
+                    "",  # DownloadRecorder 忽略空 ID，补下静态图不影响作品记录。
+                    "jpeg",
                 )
             )
 

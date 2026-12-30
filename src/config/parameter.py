@@ -177,6 +177,7 @@ class Parameter:
         self.storage_format = self.__check_storage_format(storage_format)
         self.dynamic_cover = self.check_bool_false(dynamic_cover)
         self.static_cover = self.check_bool_false(static_cover)
+        self.__set_live_photo_cover(kwargs.get("live_photo_cover", False))
         self.twc_tiktok = self.check_str(twc_tiktok)
         self.download = self.check_bool_true(download)
         self.transcribe = self.check_bool_false(transcribe)
@@ -260,6 +261,7 @@ class Parameter:
             "storage_format": self.__check_storage_format,
             "dynamic_cover": self.check_bool_false,
             "static_cover": self.check_bool_false,
+            "live_photo_cover": self.__set_live_photo_cover,
             "twc_tiktok": self.check_str,
             "download": self.check_bool_true,
             "transcribe": self.check_bool_false,
@@ -281,6 +283,9 @@ class Parameter:
         #     "browser_info": None,
         #     "browser_info_tiktok": None,
         # }
+
+    def __set_live_photo_cover(self, value: bool) -> None:
+        self.live_photo_cover = self.check_bool_false(value)
 
     @staticmethod
     def check_bool_false(
@@ -881,6 +886,7 @@ class Parameter:
             "cookie_tiktok": self.cookie_str_tiktok or self.cookie_dict_tiktok,
             "dynamic_cover": self.dynamic_cover,
             "static_cover": self.static_cover,
+            "live_photo_cover": self.live_photo_cover,
             "proxy": self.proxy,
             "proxy_tiktok": self.proxy_tiktok,
             "twc_tiktok": self.twc_tiktok,

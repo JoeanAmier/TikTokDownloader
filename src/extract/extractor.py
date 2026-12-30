@@ -433,6 +433,18 @@ class Extractor:
                 )
                 for image in images
             ]
+            # 混排的普通图片保留空位，静态图与实况视频始终使用同一序号。
+            item["live_photo_covers"] = [
+                (
+                    self.safe_extract(image, f"url_list[{IMAGE_INDEX}]")
+                    or self.safe_extract(
+                        image, f"video.cover.url_list[{STATIC_COVER_INDEX}]"
+                    )
+                )
+                if self.safe_extract(image, "video")
+                else ""
+                for image in images
+            ]
         else:
             self.__set_blank_data(
                 item,

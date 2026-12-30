@@ -432,6 +432,12 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
 <td align="center">false</td>
 </tr>
 <tr>
+<td align="center">live_photo_cover</td>
+<td align="center">bool</td>
+<td align="center">额外下载抖音实况作品的静态图。例如 <code>作品_2.mp4</code> 对应 <code>作品_2_still.jpeg</code>，实际后缀随图片格式变化。只保存平台提供的图片，混排的普通图片不会重复下载。已有作品下载记录时也能补下缺失的静态图。</td>
+<td align="center">false</td>
+</tr>
+<tr>
 <td align="center">proxy</td>
 <td align="center">str</td>
 <td align="center">抖音请求代理地址</td>
@@ -605,6 +611,7 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
   "cookie_tiktok": "参数规则与 cookie 一致",
   "dynamic_cover": false,
   "static_cover": false,
+  "live_photo_cover": false,
   "proxy": "http://127.0.0.1:9999",
   "proxy_tiktok": "参数规则与 proxy 一致",
   "twc_tiktok": "",
