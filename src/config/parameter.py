@@ -274,7 +274,9 @@ class Parameter:
             "run_command": self.__check_run_command,
             "ffmpeg": self.__generate_ffmpeg_object,
             "live_qualities": self.__check_live_qualities,
-            "live_output_format": self.ffmpeg.set_live_output_format,
+            "live_output_format": lambda value: self.ffmpeg.set_live_output_format(
+                value
+            ),
             "original_quality": self.check_bool_false,
             "douyin_platform": self.check_bool_true,
             "tiktok_platform": self.check_bool_true,

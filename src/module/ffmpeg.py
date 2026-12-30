@@ -147,13 +147,11 @@ class FFMPEG:
             for insert_index, item in enumerate(("-http_proxy", proxy), start=2):
                 command.insert(insert_index, item)
         if self.live_output_format == "fmp4":
-            # HLS 的 TS 分片可能携带 ADTS。写入首个片段前先取得 AAC 配置信息。
+            # 让 FFmpeg 用第一段生成 moov，按需转换 ADTS，不强制所有音轨经过 AAC 过滤器。
             command.extend(
                 [
-                    "-bsf:a",
-                    "aac_adtstoasc",
                     "-movflags",
-                    "+frag_keyframe+delay_moov+default_base_moof",
+                    "+frag_keyframe+default_base_moof",
                     "-flush_packets",
                     "1",
                 ]
