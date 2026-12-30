@@ -356,7 +356,7 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
 <tr>
 <td align="center">name_format</td>
 <td align="center">str</td>
-<td align="center">文件保存时的命名规则，值之间使用空格分隔，支持：<code>id</code>：作品 ID；<code>desc</code>：作品描述；<code>create_time</code>：发布时间；<code>nickname</code>：账号昵称；<code>mark</code>：账号标识；<code>uid</code>：账号 ID；<code>type</code>：作品类型。还可使用 <code>unique_id</code>（抖音号或 TikTok 用户名，缺失时使用 uid）、<code>create_timestamp</code>（发布时的 Unix 时间戳，单位为秒）、<code>title</code>（作品标题，缺少独立标题时取描述首行的话题前文字）、<code>resolution</code>（宽x高，例如 1080x1920）。缺少的项会跳过，全空时用作品 ID</td>
+<td align="center">文件保存时的命名规则，值之间使用空格分隔，支持：<code>id</code>：作品 ID；<code>desc</code>：作品描述；<code>create_time</code>：发布时间；<code>nickname</code>：账号昵称；<code>mark</code>：账号标识；<code>uid</code>：账号 ID；<code>type</code>：作品类型</td>
 <td align="center">发布时间-作品类型-账号昵称-描述</td>
 </tr>
 <tr>
@@ -739,7 +739,9 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
 <p>作品文件名称格式为: <code>发布时间 @ 作者UID @ 作品ID</code></p>
 <ul>
 <li>如果作品没有描述，文件名称的描述内容将替换为作品 ID。</li>
+<li>还可使用 <code>unique_id</code>（抖音号或 TikTok 用户名，缺失时使用 uid）、<code>create_timestamp</code>（发布时的 Unix 时间戳，单位为秒）、<code>title</code>（作品标题，缺少独立标题时取描述首行的话题前文字）、<code>resolution</code>（宽x高，例如 1080x1920）。缺少的项会跳过，全空时用作品 ID。</li>
 <li>例如设置 <code>"name_format": "unique_id create_timestamp title resolution"</code> 和 <code>"split": "_"</code>，可以得到 <code>xiaolin_1700000000_山间日落_1080x1920.mp4</code>。<code>create_time</code> 仍使用 <code>date_format</code>，<code>desc</code> 仍保留完整描述并按原设置折叠。</li>
+<li>使用这些新字段时，同一批次中不同作品若生成相同路径，后一个文件名会追加作品 ID，仍重名时再加序号，长度不足以容纳 ID 时只加序号。不同批次之间建议在模板中保留 <code>id</code>。</li>
 <li>批量下载链接作品时，如果在 <code>name_format</code> 参数中设置了 <code>mark</code> 字段，程序会自动替换为 <code>nickname</code> 字段。</li>
 </ul>
 <h3>日期时间格式</h3>

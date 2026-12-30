@@ -148,3 +148,67 @@ def test_alternative_extractor_preserves_optional_dimensions():
             ),
         )
         assert d.generate_detail_name(item) == ("10_720x1280" if fields else "10")
+
+
+def test_equal_names_do_not_share_cache_or_video(tmp_path):
+    from src.translation import _
+
+    params = Mock(
+        name_format=["title", "resolution"],
+        name_length=32,
+        desc_length=64,
+        split="_",
+        CLEANER=Cleaner(),
+        cache=tmp_path / "cache",
+        transcribe=False,
+        folder_mode=False,
+        music=False,
+        static_cover=False,
+        dynamic_cover=False,
+    )
+    params.recorder.has_id = AsyncMock(return_value=False)
+    d = Downloader(params, server_mode=True)
+    d.downloader_chart = AsyncMock()
+    items = [
+        dict(
+            id=key,
+            type=_("视频"),
+            title=title,
+            desc="",
+            downloads=key,
+            static_cover="",
+            dynamic_cover="",
+            music_url="",
+        )
+        for key, title in (("1", "同名"), ("3", "同名_2"), ("2", "同名"))
+    ]
+    asyncio.run(d.batch_processing(items, tmp_path))
+    tasks = d.downloader_chart.await_args.args[0]
+    assert len(tasks) == len({t[1] for t in tasks}) == len({t[2] for t in tasks}) == 3
+    assert tasks[0][2].name == "同名.mp4"
+    assert tasks[1][2].name == "同名_2.mp4"
+    assert tasks[2][1].name == tasks[2][2].name
+    assert tasks[2][2].stem.endswith("_2_2")
+
+    for item in items:
+        item.update(title="a" * 80, width=720, height=1280)
+    asyncio.run(d.batch_processing(items, tmp_path))
+    names = [t[2].stem for t in d.downloader_chart.await_args.args[0]]
+    assert len(set(names)) == 3
+    assert names[1].endswith("_3") and len(names[1]) <= d.name_length
+
+    # 各作品目录独立，缓存仍共用同一路径。
+    folders = iter(["A", "B", "C"])
+    d.deal_folder_path = lambda root, name, *args, **kwargs: (
+        d.cache / name,
+        root / next(folders) / name,
+    )
+    d.name_length = 12
+    for i, item in enumerate(items):
+        item.update(id=str(10**18 + i), title="track", width=0)
+    asyncio.run(d.batch_processing(items, tmp_path))
+    tasks = d.downloader_chart.await_args.args[0]
+    assert len({t[2].parent for t in tasks}) == len({t[1] for t in tasks}) == 3
+    assert all(
+        t[1].name == t[2].name and len(t[1].stem) <= d.name_length for t in tasks
+    )
