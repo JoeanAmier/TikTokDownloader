@@ -4,7 +4,7 @@ from pathlib import Path
 from shutil import move
 from time import time
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Callable, Union
+from typing import TYPE_CHECKING, Callable, NamedTuple, Union
 
 from aiofiles import open
 from curl_cffi.requests import Response
@@ -45,6 +45,11 @@ if TYPE_CHECKING:
     from ..tools import ColorfulConsole
 
 __all__ = ["Downloader"]
+
+
+class _MusicTarget(NamedTuple):
+    default: Path
+    mp4: Path
 
 
 class Downloader:
@@ -527,21 +532,23 @@ class Downloader:
         type_: str = _("音乐"),
         **kwargs,
     ) -> None:
-        if self.check_deal_music(
-            url := item[key],
-            p := actual_root.with_name(f"{name}.{suffix}"),
-            switch,
-        ):
+        path = actual_root.with_name(f"{name}.{suffix}")
+        mp4 = path.with_suffix(".mp4")
+        if key == "music_url":
+            # 作品配乐与视频同名，MP4 和 MOV 配乐需要单独存放。
+            mp4 = path.parent / "Music" / mp4.name
+        target = _MusicTarget(path, mp4)
+        if self.check_deal_music(url := item[key], target, switch):
             tasks.append(
                 (
                     url,
                     temp_root.with_name(f"{name}.{suffix}"),
-                    p,
+                    target,
                     _("【{type}】{name}").format(
                         type=type_,
                         name=name,
                     ),
-                    id_,
+                    "" if key == "music_url" else id_,  # 配乐不代表作品下载完成
                     suffix,
                 )
             )
@@ -600,18 +607,28 @@ class Downloader:
     def check_deal_music(
         self,
         url: str,
-        path: Path,
+        target: _MusicTarget,
         switch: bool = False,
     ) -> bool:
         """未传入 switch 参数则判断音乐下载开关设置"""
-        return all((switch or self.music, url, not self.is_exists(path)))
+        if not (switch or self.music) or not url:
+            return False
+        return not any(
+            self.is_exists(path)
+            for path in (
+                target.default,
+                target.default.with_suffix(".m4a"),
+                target.mp4,
+                target.mp4.with_suffix(".mov"),
+            )
+        )
 
     @Retry.retry
     async def request_file(
         self,
         url: str,
         temp: Path,
-        actual: Path,
+        actual: Path | _MusicTarget,
         show: str,
         id_: str,
         suffix: str,
@@ -665,11 +682,16 @@ class Downloader:
                     show,
                 ):
                     case 1:
+                        if isinstance(actual, _MusicTarget):
+                            actual = (
+                                actual.mp4
+                                if suffix in {"mp4", "mov"}
+                                else actual.default
+                            )
+                            actual.parent.mkdir(exist_ok=True)
                         return await self.download_file(
                             temp,
-                            actual.with_suffix(
-                                f".{suffix}",
-                            ),
+                            actual.with_suffix(f".{suffix}"),
                             show,
                             id_,
                             response,
