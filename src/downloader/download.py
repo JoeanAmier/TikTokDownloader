@@ -82,6 +82,8 @@ class Downloader:
         self.name_length: int = params.name_length
         self.split: str = params.split
         self.folder_mode: bool = params.folder_mode
+        self.folder_name_format = params.folder_name_format
+        self.gallery_folder = params.gallery_folder
         self.music: bool = params.music
         self.dynamic_cover: bool = params.dynamic_cover
         self.static_cover: bool = params.static_cover
@@ -326,10 +328,11 @@ class Downloader:
                 self.desc_length,
             )
             name = self.generate_detail_name(item)
+            separate = self.folder_mode or (
+                self.gallery_folder and item["type"] in (_("图集"), _("实况"))
+            )
             temp_root, actual_root = self.deal_folder_path(
-                root,
-                name,
-                self.folder_mode,
+                root, name, separate, self._folder_name(item, name) if separate else ""
             )
             params = {
                 "tasks": tasks,
@@ -395,16 +398,28 @@ class Downloader:
         # 所有网络下载完成后再串行转写，不占用下载信号量。
         await self.transcriber.run(transcription_files)
 
+    def _folder_name(self, item: dict, fallback: str) -> str:
+        if not self.folder_name_format:
+            return fallback
+        parts = [str(item[k]) for k in self.folder_name_format if item.get(k)]
+        name = self.cleaner.filter_name(self.split.join(parts), fallback)
+        return beautify_string(name, self.name_length)
+
     def deal_folder_path(
         self,
         root: Path,
         name: str,
         folder_mode: bool = False,
+        folder_name: str = "",
     ) -> tuple[Path, Path]:
-        """生成文件的临时路径和目标路径"""
-        root = self.create_detail_folder(root, name, folder_mode)
+        """目录和文件可不同名。同名文件放在不同目录时，缓存也要分开。"""
+        root = self.create_detail_folder(root, folder_name or name, folder_mode)
         root.mkdir(exist_ok=True)
-        cache = self.cache.joinpath(name)
+        cache_root = self.cache
+        if folder_mode and folder_name and folder_name != name:
+            cache_root = cache_root / folder_name
+            cache_root.mkdir(exist_ok=True)
+        cache = cache_root.joinpath(name)
         actual = root.joinpath(name)
         return cache, actual
 

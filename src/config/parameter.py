@@ -117,6 +117,8 @@ class Parameter:
         transcribe=False,
         transcription_model="small",
         transcription_language="",
+        folder_name_format="",
+        gallery_folder=False,
         **kwargs,
     ):
         self.settings = settings
@@ -172,6 +174,8 @@ class Parameter:
         self.date_format = self.__check_date_format(date_format)
         self.split = self.__check_split(split)
         self.folder_mode = self.check_bool_false(folder_mode)
+        self.folder_name_format = self.__check_folder_name_format(folder_name_format)
+        self.gallery_folder = self.check_bool_false(gallery_folder)
         self.music = self.check_bool_false(music)
         self.truncate = self.__check_truncate(truncate)
         self.storage_format = self.__check_storage_format(storage_format)
@@ -255,6 +259,8 @@ class Parameter:
             "date_format": self.__check_date_format,
             "split": self.__check_split,
             "folder_mode": self.check_bool_false,
+            "folder_name_format": self.__check_folder_name_format,
+            "gallery_folder": self.check_bool_false,
             "music": self.check_bool_false,
             "truncate": self.__check_truncate,
             "storage_format": self.__check_storage_format,
@@ -440,6 +446,13 @@ class Parameter:
                 ).format(name_format=name_format)
             )
             return ["create_time", "type", "nickname", "desc"]
+
+    def __check_folder_name_format(self, value: str) -> list[str]:
+        fields = self.check_str(value).split()
+        if all(key in self.NAME_KEYS for key in fields):
+            return fields
+        self.logger.warning(_("folder_name_format 设置错误，目录将沿用作品文件名"))
+        return []
 
     def __check_date_format(self, date_format: str) -> str:
         try:
@@ -874,6 +887,8 @@ class Parameter:
             "date_format": self.date_format,
             "split": self.split,
             "folder_mode": self.folder_mode,
+            "folder_name_format": " ".join(self.folder_name_format),
+            "gallery_folder": self.gallery_folder,
             "music": self.music,
             "truncate": self.truncate,
             "storage_format": self.storage_format,

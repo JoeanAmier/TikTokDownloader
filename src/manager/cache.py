@@ -25,6 +25,8 @@ class Cache:
         self.root = parameter.root  # 作品文件保存根目录
         self.mark = mark
         self.name = name
+        self.folder_keys = parameter.folder_name_format or parameter.name_format
+        self.gallery_folder = parameter.gallery_folder
 
     async def update_cache(
         self,
@@ -75,7 +77,7 @@ class Cache:
             return
         if data["mark"] != mark:
             self.__rename_folder(old_folder, prefix, suffix, id_, mark)
-            if self.mark:
+            if self.mark or "mark" in self.folder_keys:
                 self.__scan_file(
                     solo_mode,
                     prefix,
@@ -86,7 +88,7 @@ class Cache:
                     key="mark",
                     data=data,
                 )
-        if data["name"] != name and self.name:
+        if data["name"] != name and (self.name or "nickname" in self.folder_keys):
             self.__scan_file(
                 solo_mode,
                 prefix,
@@ -125,6 +127,8 @@ class Cache:
             new_ = old_.parent / old_.name.replace(
                 s, {"name": name, "mark": mark}[key], 1
             )
+            if new_.exists():
+                return old_
             self.__rename(
                 old_,
                 new_,
@@ -146,35 +150,20 @@ class Cache:
         key="name",
     ):
         root = self.root.joinpath(f"{prefix}{id_}_{mark}_{suffix}")
-        item_list = root.iterdir()
-        if solo_mode:
-            for f in item_list:
-                if f.is_dir():
-                    f = self.__rename_works_folder(
-                        f,
-                        mark,
-                        name,
-                        key,
-                        data,
-                    )
-                    files = f.iterdir()
-                    self.__batch_rename(
-                        f,
-                        files,
-                        mark,
-                        name,
-                        key,
-                        data,
-                    )
-        else:
-            self.__batch_rename(
-                root,
-                item_list,
-                mark,
-                name,
-                key,
-                data,
-            )
+        if not data[key]:
+            return
+        rename_files = self.name if key == "name" else self.mark
+        rename_folders = ("nickname" if key == "name" else "mark") in self.folder_keys
+        if solo_mode or self.gallery_folder:
+            for folder in list(root.iterdir()):
+                if not folder.is_dir() or folder.is_symlink():
+                    continue
+                if rename_folders:
+                    folder = self.__rename_works_folder(folder, mark, name, key, data)
+                if rename_files:
+                    self.__batch_rename(folder, folder.iterdir(), mark, name, key, data)
+        if not solo_mode and rename_files:
+            self.__batch_rename(root, root.iterdir(), mark, name, key, data)
 
     def __batch_rename(
         self,
@@ -186,8 +175,8 @@ class Cache:
         data: dict,
     ):
         for old_file in files:
-            if (s := data[key]) not in old_file.name:
-                break
+            if not old_file.is_file() or (s := data[key]) not in old_file.name:
+                continue
             self.__rename_file(root, old_file, s, mark, name, key)
 
     def __rename_file(
@@ -202,6 +191,8 @@ class Cache:
         new_file = root.joinpath(
             old_file.name.replace(keywords, {"name": name, "mark": mark}[field], 1)
         )
+        if new_file.exists():
+            return False
         self.__rename(
             old_file,
             new_file,
