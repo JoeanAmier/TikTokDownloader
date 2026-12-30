@@ -356,7 +356,7 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
 <tr>
 <td align="center">name_format</td>
 <td align="center">str</td>
-<td align="center">文件保存时的命名规则，值之间使用空格分隔，支持：<code>id</code>：作品 ID；<code>desc</code>：作品描述；<code>create_time</code>：发布时间；<code>nickname</code>：账号昵称；<code>mark</code>：账号标识；<code>uid</code>：账号 ID；<code>type</code>：作品类型</td>
+<td align="center">文件保存时的命名规则，值之间使用空格分隔，支持：<code>id</code>：作品 ID；<code>desc</code>：作品描述；<code>create_time</code>：发布时间；<code>nickname</code>：账号昵称；<code>mark</code>：账号标识；<code>uid</code>：账号 ID；<code>type</code>：作品类型。终端批量下载链接作品还可使用 <code>link_index</code>（链接在本次输入中的位置）</td>
 <td align="center">发布时间-作品类型-账号昵称-描述</td>
 </tr>
 <tr>
@@ -867,6 +867,8 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
 <p>如果当前账号昵称或账号标识不是有效的文件夹名称时，程序会自动替换为账号 ID。</p>
 <p>每个账号的作品会下载至 <code>root</code> 参数路径下的账号文件夹，账号文件夹格式为 <code>UID123456789_mark_类型</code> 或者 <code>UID123456789_账号昵称_类型</code></p>
 <h3>批量下载链接作品(抖音)</h3>
+<p>手动输入和文本文档都按 URL 出现顺序处理，每 10 个链接一批。进度表示已处理的链接数。每批提取后即可开始下载，下载结果仍以下载日志为准。</p>
+<p>需要序号时可在 <code>name_format</code> 中使用 <code>link_index</code>，例如 <code>"link_index id"</code>。每次输入从 1 重新编号，按本次链接总数补零。解析失败、被筛选或跳过的链接也占序号。同一作品在一次输入中只按首次成功提取的位置排队，重复链接不再次下载。序号按链接计数，空行不占序号。账号、合集等没有输入序号的模式忽略此字段。建议保留 <code>id</code> 以区分不同批次。</p>
 <ol>
 <li>手动输入待采集的作品链接。</li>
 <li>输入文本文档路径，读取文件包含的作品链接。</li>
@@ -1146,6 +1148,8 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
 <p>如果当前账号昵称或账号标识不是有效的文件夹名称时，程序会自动替换为账号 ID。</p>
 <p>每个账号的作品会下载至 <code>root</code> 参数路径下的账号文件夹，账号文件夹格式为 <code>UID123456789_mark_类型</code> 或者 <code>UID123456789_账号昵称_类型</code></p>
 <h3>批量下载链接作品(TikTok)</h3>
+<p>手动输入和文本文档都按 URL 出现顺序处理，每 10 个链接一批。进度表示已处理的链接数。每批提取后即可开始下载，下载结果仍以下载日志为准。</p>
+<p>需要序号时可在 <code>name_format</code> 中使用 <code>link_index</code>，例如 <code>"link_index id"</code>。每次输入从 1 重新编号，按本次链接总数补零。解析失败、被筛选或跳过的链接也占序号。同一作品在一次输入中只按首次成功提取的位置排队，重复链接不再次下载。序号按链接计数，空行不占序号。账号、合集等没有输入序号的模式忽略此字段。建议保留 <code>id</code> 以区分不同批次。</p>
 <ol>
 <li>手动输入待采集的作品链接。</li>
 <li>输入文本文档路径，读取文件包含的作品链接。</li>

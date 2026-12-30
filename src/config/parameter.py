@@ -62,6 +62,7 @@ class Parameter:
         "uid",
         "mark",
         "type",
+        "link_index",
     )
     CLEANER = Cleaner()
     NO_PROXY = {
