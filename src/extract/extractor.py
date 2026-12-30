@@ -1,5 +1,6 @@
 from datetime import date, datetime
 from json import dumps
+from re import split
 from time import localtime, strftime
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
@@ -296,6 +297,20 @@ class Extractor:
         # return long_desc.split(
         #     "  ", 1)[-1].split("  %s", 1)[0].replace("# ", "#")
 
+    @classmethod
+    def work_title(cls, data: SimpleNamespace) -> str:
+        """优先用独立标题。没有时保留首行话题前的文字，例如 C# 入门 #编程。"""
+        for key in ("item_title", "imagePost.title", "title"):
+            value = cls.safe_extract(data, key)
+            if isinstance(value, str) and value.strip():
+                return " ".join(value.split())
+        desc = cls.safe_extract(data, "desc")
+        if not isinstance(desc, str) or not desc.strip():
+            return ""
+        # 只有描述回退才移除独立话题，避免误截 C#入门、Issue#123 等标题。
+        line = desc.strip().splitlines()[0]
+        return split(r"(?:^|\s+)#(?=\S)", line, maxsplit=1)[0].strip()
+
     def __clean_description(self, desc: str) -> str:
         return self.cleaner.clear_spaces(self.cleaner.filter(desc))
 
@@ -314,6 +329,7 @@ class Extractor:
         data: SimpleNamespace,
     ) -> None:
         item["id"] = self.safe_extract(data, "aweme_id")
+        item["title"] = self.work_title(data)
         item["desc"] = (
             self.__clean_description(
                 self.__extract_description(data),
@@ -331,6 +347,7 @@ class Extractor:
         data: SimpleNamespace,
     ) -> None:
         item["id"] = self.safe_extract(data, "id")
+        item["title"] = self.work_title(data)
         item["desc"] = (
             self.__clean_description(self.__extract_description(data)) or item["id"]
         )

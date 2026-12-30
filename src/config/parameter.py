@@ -57,7 +57,11 @@ class Parameter:
     NAME_KEYS = (
         "id",
         "desc",
+        "title",
+        "resolution",
         "create_time",
+        "create_timestamp",
+        "unique_id",
         "nickname",
         "uid",
         "mark",

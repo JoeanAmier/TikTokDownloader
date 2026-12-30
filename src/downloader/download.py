@@ -31,6 +31,7 @@ from ..tools import (
     Retry,
     beautify_string,
     format_size,
+    truncate_string,
 )
 from ..translation import _
 from ..transcription import Transcriber
@@ -312,6 +313,7 @@ class Downloader:
 
     async def batch_processing(self, data: list[dict], root: Path, **kwargs):
         count = SimpleNamespace(
+            filenames={},
             downloaded_image=set(),
             skipped_image=set(),
             downloaded_video=set(),
@@ -331,6 +333,12 @@ class Downloader:
                 name,
                 self.folder_mode,
             )
+            if not {"unique_id", "create_timestamp", "title", "resolution"}.isdisjoint(
+                self.name_format
+            ):
+                name = self._reserve_name(count.filenames, name, item["id"])
+                temp_root = temp_root.with_name(name)
+                actual_root = actual_root.with_name(name)
             params = {
                 "tasks": tasks,
                 "name": name,
@@ -834,11 +842,35 @@ class Downloader:
         folder.mkdir(exist_ok=True)
         return folder
 
+    def _reserve_name(self, used: dict, name: str, id_: str) -> str:
+        """同批次的作品共用缓存目录，保存目录不同时也要处理重名。"""
+        candidate = name
+        index = 1
+        while used.setdefault(Path(candidate), id_) != id_:
+            key = self.cleaner.filter_name(str(id_), "work")
+            suffix = f"_{key}" if index == 1 else f"_{key}_{index}"
+            if len(suffix) > self.name_length:
+                suffix = f"_{index + 1}"
+            candidate = truncate_string(name, self.name_length - len(suffix)) + suffix
+            index += 1
+        return candidate
+
     def generate_detail_name(self, data: dict) -> str:
-        """生成作品文件名称"""
+        """生成作品文件名称。某一项缺失时跳过该项，全部缺失时沿用作品 ID。"""
+        data = dict(data, id=str(data["id"]))
+        data["unique_id"] = data.get("unique_id") or data.get("uid")
+        if "resolution" in self.name_format:
+            width, height = data.get("width"), data.get("height")
+            data["resolution"] = (
+                f"{width}x{height}"
+                if all(str(n).isdecimal() and int(n) > 0 for n in (width, height))
+                else ""
+            )
         return beautify_string(
             self.cleaner.filter_name(
-                self.split.join(data[i] for i in self.name_format),
+                self.split.join(
+                    str(data[key]) for key in self.name_format if data.get(key)
+                ),
                 data["id"],
             ),
             length=self.name_length,
