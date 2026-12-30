@@ -1,4 +1,6 @@
-from asyncio import Semaphore, gather
+import weakref
+from asyncio import Lock, Semaphore, gather
+from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
 from shutil import move
@@ -59,6 +61,9 @@ class Downloader:
         "audio/mpeg": "mp3",
         "application/octet-stream": "mp4",
     }
+    _cover_locks: weakref.WeakValueDictionary[Path, Lock] = (
+        weakref.WeakValueDictionary()
+    )
     WRITE_BUFFER_SIZE = 1024 * 1024 * 100
 
     def __init__(
@@ -551,51 +556,50 @@ class Downloader:
         tasks: list,
         name: str,
         id_: str,
-        item: SimpleNamespace,
+        item: dict,
         temp_root: Path,
         actual_root: Path,
         static_suffix: str = "jpeg",
         dynamic_suffix: str = "webp",
         **kwargs,
     ) -> None:
-        if all(
-            (
-                self.static_cover,
-                url := item["static_cover"],
-                not self.is_exists(
-                    p := actual_root.with_name(f"{name}.{static_suffix}")
-                ),
-            )
-        ):
+        covers = (
+            (self.static_cover, "static", "封面", static_suffix),
+            (self.dynamic_cover, "dynamic", "动图", dynamic_suffix),
+        )
+        for enabled, kind, label, suffix in covers:
+            if not enabled or not (url := item.get(f"{kind}_cover")):
+                continue
+            paths = self._cover_paths(actual_root, name, kind, suffix)
+            if any(self.is_exists(path) for path in paths.values()):
+                continue
             tasks.append(
                 (
                     url,
-                    temp_root.with_name(f"{name}.{static_suffix}"),
-                    p,
-                    f"【封面】{name}",
-                    id_,
-                    static_suffix,
+                    temp_root.with_name(f"{name}.{suffix}"),
+                    paths[suffix],
+                    f"【{label}】{name}",
+                    None,  # 封面和作品可独立补下，不读写作品的下载记录
+                    suffix,
+                    paths,
                 )
             )
-        if all(
-            (
-                self.dynamic_cover,
-                url := item["dynamic_cover"],
-                not self.is_exists(
-                    p := actual_root.with_name(f"{name}.{dynamic_suffix}")
-                ),
-            )
-        ):
-            tasks.append(
-                (
-                    url,
-                    temp_root.with_name(f"{name}.{dynamic_suffix}"),
-                    p,
-                    f"【动图】{name}",
-                    id_,
-                    dynamic_suffix,
-                )
-            )
+
+    def _cover_paths(
+        self, root: Path, name: str, kind: str, default: str
+    ) -> dict[str, Path]:
+        """排队前和收到 Content-Type 后使用同一组路径，保留原来的 .jpeg / .webp。"""
+        paths = {default: root.with_name(f"{name}.{default}")}
+        for content_type, suffix in self.CONTENT_TYPE_MAP.items():
+            if not content_type.startswith("image/") or suffix == default:
+                continue
+            # 只有发生格式回退时才加类型，以免两张封面实际都是 JPEG。
+            if kind == "static" and suffix == "png":
+                paths[suffix] = root.with_name(f"{name}.png")
+            else:
+                # 作品本身也可能叫 name_dynamic，回退文件不能占用另一作品的默认路径。
+                paths[suffix] = root.parent / "Covers" / f"{name}_{kind}.{suffix}"
+        return paths
 
     def check_deal_music(
         self,
@@ -613,8 +617,10 @@ class Downloader:
         temp: Path,
         actual: Path,
         show: str,
-        id_: str,
+        id_: str | None,
         suffix: str,
+        cover_paths: dict[str, Path] | None = None,
+        *,
         count: SimpleNamespace,
         progress: Progress,
         headers: dict = None,
@@ -623,7 +629,13 @@ class Downloader:
         semaphore: Semaphore = None,
         transcription_files: list[Path] | None = None,
     ) -> bool | None:
-        async with semaphore or self.semaphore:
+        # 同一缓存的重复任务串行处理，等待后再检查一次最终文件。
+        lock = (
+            self._cover_locks.setdefault(temp, Lock()) if cover_paths else nullcontext()
+        )
+        async with lock, semaphore or self.semaphore:
+            if cover_paths and any(self.is_exists(p) for p in cover_paths.values()):
+                return True
             client = self.client_tiktok if tiktok else self.client
             headers = self.__adapter_headers(
                 headers,
@@ -653,6 +665,10 @@ class Downloader:
                     response.headers,
                     suffix,
                 )
+                if cover_paths:
+                    actual = cover_paths.get(suffix, actual)
+                    actual.parent.mkdir(exist_ok=True)
+                    suffix = actual.suffix[1:]
                 length += position
                 self._record_response(
                     response,
@@ -717,7 +733,7 @@ class Downloader:
         cache: Path,
         actual: Path,
         show: str,
-        id_: str,
+        id_: str | None,
         response: Response,
         content: int,
         position: int,
@@ -748,13 +764,15 @@ class Downloader:
                 _("{show} 下载中断，错误信息：{error}").format(show=show, error=e)
             )
             # self.delete_file(cache)
-            await self.recorder.delete_id(id_)
+            if id_ is not None:
+                await self.recorder.delete_id(id_)
             return False
         self.save_file(cache, actual)
         self.log.info(_("{show} 文件下载成功").format(show=show))
         self.log.info(f"文件路径 {actual.resolve()}", False)
-        await self.recorder.update_id(id_)
-        self.add_count(show, id_, count)
+        if id_ is not None:
+            await self.recorder.update_id(id_)
+            self.add_count(show, id_, count)
         if transcription_files is not None and show.startswith(f"【{_('视频')}】"):
             transcription_files.append(actual)
         return True
@@ -984,7 +1002,8 @@ class Downloader:
         return position
 
     def __extract_type(self, content: str) -> str:
-        if not (s := self.CONTENT_TYPE_MAP.get(content)):
+        media_type = (content or "").partition(";")[0].strip().lower()
+        if not (s := self.CONTENT_TYPE_MAP.get(media_type)):
             return self.__unknown_type(content)
         return s
 
