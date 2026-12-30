@@ -352,6 +352,7 @@ class Extractor:
         if images := self.safe_extract(data, "images"):
             await self.__extract_image_info(item, data, images)
         else:
+            item["work_type"] = "video"
             await self.__extract_video_info(
                 item,
                 data,
@@ -366,6 +367,7 @@ class Extractor:
         if images := self.safe_extract(data, "imagePost.images"):
             self.__extract_image_info_tiktok(item, data, images)
         else:
+            item["work_type"] = "video"
             self.__extract_video_info_tiktok(
                 item,
                 data,
@@ -423,6 +425,7 @@ class Extractor:
             )
             for i in images
         ):
+            item["work_type"] = "live_photo"
             self.__set_blank_data(
                 item,
                 data,
@@ -435,6 +438,7 @@ class Extractor:
                 for image in images
             ]
         else:
+            item["work_type"] = "gallery"
             self.__set_blank_data(
                 item,
                 data,
@@ -454,6 +458,7 @@ class Extractor:
         data: SimpleNamespace,
         images: list[SimpleNamespace],
     ) -> None:
+        item["work_type"] = "gallery"
         self.__set_blank_data(
             item,
             data,

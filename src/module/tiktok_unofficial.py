@@ -110,6 +110,7 @@ class DetailTikTokExtractor:
             Extractor.safe_extract(data, "create_time")
         )
         item["type"] = _("视频")
+        item["work_type"] = "video"
         item["downloads"] = Extractor.safe_extract(data, "hdplay")
         item["dynamic_cover"] = Extractor.safe_extract(data, "ai_dynamic_cover")
         item["static_cover"] = Extractor.safe_extract(data, "origin_cover")

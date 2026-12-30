@@ -10,6 +10,7 @@ from src.downloader import Downloader
 from src.extract import Extractor
 from src.models.settings import Settings as SettingsModel
 from src.translation import _
+from src.translation.translate import translation_manager
 
 
 @pytest.fixture
@@ -99,6 +100,8 @@ def test_empty_selection_and_other_modes(params):
 
 def test_settings_and_excluded_video_metadata(params):
     assert params.get_settings_data()["download_scope"] == "all"
+    params.set_general_params({"download_scope": "video"})
+    assert params.download_scope == "video"
     params.set_general_params({"download_scope": ["invalid"]})
     assert params.download_scope == "all"
     params.original_quality = True
@@ -115,3 +118,45 @@ def test_settings_and_excluded_video_metadata(params):
     assert item["id"] == "42"
     record.save.assert_awaited_once_with(["42", _("视频")])
     params.client.get.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "scope,expected",
+    [
+        ("video", ["video"]),
+        ("gallery", ["photo"]),
+        ("live_photo", ["live"]),
+        ("all", ["video", "photo", "live"]),
+    ],
+)
+def test_switch_language_between_extraction_and_download(
+    params, monkeypatch, scope, expected
+):
+    monkeypatch.setattr(
+        translation_manager,
+        "current_translator",
+        translation_manager.setup_translation("zh_CN"),
+    )
+
+    def video(url):
+        address = dict(data_size=50, height=640, width=480, url_list=[url])
+        return dict(bit_rate=[dict(FPS=30, bit_rate=500, play_addr=address)])
+
+    source = [
+        dict(aweme_id="1", video=video("video")),
+        dict(aweme_id="2", images=[dict(url_list=["photo"])]),
+        dict(aweme_id="3", images=[dict(video=video("live"))]),
+    ]
+    record = SimpleNamespace(field_keys=["id", "type"], save=AsyncMock())
+    data = asyncio.run(Extractor(params).run(source, record))
+    params.download_scope = scope
+    downloader = Downloader(params, server_mode=True)
+    downloader.downloader_chart = AsyncMock()
+    translation_manager.switch_language("en_US")
+    asyncio.run(downloader.run(data, "detail"))
+    tasks = downloader.downloader_chart.await_args.args[0]
+    assert [task[0] for task in tasks] == expected
+    assert [row["type"] for row in data] == ["视频", "图集", "实况"]
+    labels = {"video": _("视频"), "photo": _("图集"), "live": _("实况")}
+    for task in tasks:
+        assert task[3].startswith(f"【{labels[task[0]]}】")
