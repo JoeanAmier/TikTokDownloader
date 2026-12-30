@@ -84,6 +84,7 @@ class Settings:
         "transcription_model": "small",
         "transcription_language": "",
         "max_size": 0,
+        "min_free_space": 0,  # 每个下载相关磁盘保留的空间，单位 MiB
         "chunk": 1024 * 1024 * 2,  # 每次从服务器接收的数据块大小
         "timeout": 10,
         "max_retry": 5,  # 重试最大次数
