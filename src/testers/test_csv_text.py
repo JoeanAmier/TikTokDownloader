@@ -115,3 +115,53 @@ def test_plain_csv_and_xlsx_preserve_original_values(tmp_path):
         ] == [(LONG, "s"), (PADDED, "s")]
     finally:
         book.close()
+
+
+def test_text_mode_uses_literal_text_without_changing_numeric_columns(tmp_path):
+    fields = RecordManager.LoggerParams["detail"]["field_keys"]
+    data = [
+        "=note",
+        "+contact",
+        "-draft",
+        "@name",
+        "   =notes",
+        "\tcolumn",
+        "'already text",
+    ]
+    rows = [dict(desc=item, digg_count=-1) for item in data]
+    plain = read(export(tmp_path, "csv", "detail", rows))[1:]
+    text = read(export(tmp_path, "csv_text", "detail", rows))[1:]
+    assert [r[fields.index("desc")] for r in plain] == data
+    assert [r[fields.index("desc")] for r in text] == [
+        *("'" + item for item in data[:-1]),
+        data[-1],
+    ]
+    assert {r[fields.index("digg_count")] for r in text} == {"-1"}
+
+
+def test_append_writes_only_one_utf8_signature(tmp_path, monkeypatch):
+    monkeypatch.setattr(CSVLogger, "encode", "utf-8-sig")
+    for _ in range(4):
+        path = export(tmp_path, "csv_text", "detail", [{"id": LONG}])
+    raw = path.read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf") and raw.count(b"\xef\xbb\xbf") == 1
+    assert len(read(path)) == 5
+
+
+def test_text_mode_handles_old_file_already_moved(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    original = export(tmp_path, "csv_text", "detail", [{"id": PADDED}], "123_old")
+    moved = original.with_name("123_other.text.csv")
+    rename = Path.rename
+
+    def concurrent_rename(path, target):
+        if path == original:
+            rename(path, moved)
+        return rename(path, target)
+
+    monkeypatch.setattr(Path, "rename", concurrent_rename)
+    fresh = export(tmp_path, "csv_text", "detail", [{"id": LONG}], "123_new", "old")
+    col = RecordManager.LoggerParams["detail"]["field_keys"].index("id")
+    assert read(moved)[1][col] == "'" + PADDED
+    assert read(fresh)[1][col] == "'" + LONG

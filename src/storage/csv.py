@@ -74,15 +74,39 @@ class CSVTextLogger(CSVLogger):
         "uri",
     }
 
+    def __init__(self, *args, title_type=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self._types = title_type
+
+    def _rename(self, root: Path, type_: str, old: str, new_: str) -> str:
+        try:
+            return super()._rename(root, type_, old, new_)
+        except FileNotFoundError:
+            # 两个导出进程迁移同一旧文件时，另一个进程可能已先完成改名。
+            if not root.is_dir() or not old:
+                raise
+            mark = new_.split("_", 1)
+            mark[-1] = old
+            if (root / f"{'_'.join(mark)}.{type_}").exists():
+                raise
+            return new_
+
     async def _save(self, data, *args, **kwargs):
         row = list(data)
         for index, (key, value) in enumerate(zip(self.field_keys, row)):
-            if (
+            if not isinstance(value, str) or not value:
+                continue
+            identifier = (
                 key in self._identifiers
-                and isinstance(value, str)
                 and value.isascii()
                 and value.isdecimal()
                 and (len(value) > 15 or (len(value) > 1 and value.startswith("0")))
-            ):
+            )
+            # 将可能被表格软件解释成表达式的文本也按字面值导出。
+            text = index >= len(self._types) or self._types[index] == "TEXT"
+            literal = value.startswith(("\t", "\r", "\n")) or value.lstrip().startswith(
+                ("=", "+", "-", "@")
+            )
+            if identifier or (text and literal):
                 row[index] = "'" + value
         await super()._save(row, *args, **kwargs)
