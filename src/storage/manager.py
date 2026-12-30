@@ -615,6 +615,9 @@ class RecordManager:
         # "mysql": BaseTextLogger,
     }
 
+    def __init__(self, interactive=True):
+        self.interactive = interactive
+
     def run(
         self,
         parameter: "Parameter",
@@ -631,7 +634,7 @@ class RecordManager:
             name,
         )
         root.mkdir(exist_ok=True)
-        params = self.LoggerParams[type_]
+        params = {**self.LoggerParams[type_], "interactive": self.interactive}
         logger = (
             BaseTextLogger
             if blank
