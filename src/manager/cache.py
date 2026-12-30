@@ -12,6 +12,8 @@ __all__ = ["Cache"]
 
 
 class Cache:
+    mapping_prefix = ""
+
     def __init__(
         self,
         parameter: "Parameter",
@@ -46,7 +48,7 @@ class Cache:
                 d,
             )
         data = (
-            id_,
+            self.mapping_prefix + id_,
             name,
             mark,
         )
@@ -54,6 +56,10 @@ class Cache:
         self.log.info(f"更新缓存数据: {', '.join(data)}", False)
 
     async def has_cache(self, id_: str) -> dict:
+        if self.mapping_prefix:
+            if data := await self.database.read_mapping_data(self.mapping_prefix + id_):
+                return data
+            # 首次配置 path 时，既有文件夹可能是切换全局 root 下载的。
         return await self.database.read_mapping_data(id_)
 
     def __check_file(

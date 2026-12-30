@@ -26,6 +26,7 @@ class Settings:
                 "tab": "",
                 "earliest": "",
                 "latest": "",
+                "path": "",
                 "enable": True,
             },
         ],

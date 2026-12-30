@@ -1,4 +1,6 @@
+from copy import copy
 from datetime import date, datetime
+from hashlib import sha256
 from pathlib import Path
 from platform import system
 from time import time
@@ -399,11 +401,40 @@ class TikTok:
                 )
                 count.failed += 1
                 continue
-            if not await self.deal_account_detail(
-                index,
-                **vars(data) | {"sec_user_id": sec_user_id},
-                tiktok=tiktok,
-            ):
+            options = vars(data).copy()
+            path = options.pop("path", "")
+            try:
+                target = (
+                    self
+                    if tiktok
+                    else self._account_destination(
+                        path, sec_user_id, options.get("tab") or "post"
+                    )
+                )
+            except (OSError, ValueError, RuntimeError) as error:
+                self.logger.warning(
+                    _(
+                        "配置文件 {name} 第 {index} 条的 path 无效，跳过该账号：{error}"
+                    ).format(name=params_name, index=index, error=error)
+                )
+                count.failed += 1
+                continue
+            try:
+                success = await target.deal_account_detail(
+                    index,
+                    **options | {"sec_user_id": sec_user_id},
+                    tiktok=tiktok,
+                )
+            except OSError as error:
+                if target is self or error.filename is None:
+                    raise
+                self.logger.error(
+                    _("处理账号目录 {path} 失败：{error}").format(
+                        path=path, error=error
+                    )
+                )
+                success = False
+            if not success:
                 count.failed += 1
                 continue
             # break  # 调试代码
@@ -414,6 +445,35 @@ class TikTok:
             count,
             _("账号"),
         )
+
+    def _account_destination(
+        self, path: str | None, sec_user_id: str, tab: str
+    ) -> "TikTok":
+        if path is None or (isinstance(path, str) and not path.strip()):
+            return self
+        if not isinstance(path, str) or not (root := Path(path)).is_absolute():
+            raise ValueError(_("请填写绝对目录路径"))
+        root = root.resolve()
+        if root == self.parameter.root.resolve():
+            return self
+
+        # 预建 Data，避免兼容旧版目录的逻辑搬走上一级的同名目录。
+        (root / "Data").mkdir(parents=True, exist_ok=True)
+        key = sha256(f"{root}\0{sec_user_id}\0{tab}".encode()).hexdigest()[:20]
+        cache = self.downloader.cache / f"account-{key}"
+        cache.mkdir(exist_ok=True)
+
+        # 仅当前配置项使用这些目录。下载记录仍按作品 ID 全局去重。
+        target = copy(self)
+        target.parameter = copy(self.parameter)
+        target.parameter.root = root
+        target.downloader = copy(self.downloader)
+        target.downloader.root = root
+        target.downloader.cache = cache
+        target.cache = copy(self.cache)
+        target.cache.root = root
+        target.cache.mapping_prefix = f"{key}:"
+        return target
 
     async def check_sec_user_id(
         self,
