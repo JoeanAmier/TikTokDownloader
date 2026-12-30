@@ -37,6 +37,7 @@ from src.tools import (
 )
 from src.translation import _, switch_language
 
+from .history import import_video_history
 from .main_monitor import ClipboardMonitor
 from .main_server import APIServer
 from .main_terminal import TikTok
@@ -134,6 +135,7 @@ class TikTokDownloader:
             ),
             (_("检查程序版本更新"), self.check_update),
             (_("切换语言"), self._switch_language),
+            (_("从本地视频导入作品下载记录"), self.import_works_ids),
         )
 
     async def disable_function(
@@ -395,6 +397,9 @@ class TikTokDownloader:
             return
         if n in range(len(self.__function_menu)):
             await self.__function_menu[n][1]()
+
+    async def import_works_ids(self):
+        await import_video_history(self.recorder, self.parameter.ffmpeg.path)
 
     async def delete_works_ids(self):
         if not self.config["Record"]:

@@ -2402,6 +2402,49 @@ msgstr ""
 "parameter, default value: False\n"
 "- **room_id**: TikTok live stream room_id; required parameter\n"
 
+#: src/application/TikTokDownloader.py:138
+msgid "从本地视频导入作品下载记录"
+msgstr "Import download history from local videos"
+
+#: src/application/history.py:113
+msgid "请先配置 FFmpeg 以检查本地视频。"
+msgstr "Set up FFmpeg before checking local videos."
+
+#: src/application/history.py:115
+msgid "请输入本地视频目录，直接回车取消："
+msgstr "Enter the folder containing your videos or press Enter to cancel. "
+
+#: src/application/history.py:119
+msgid "正在检查本地视频，文件较多时请耐心等待。"
+msgstr "Checking local videos. This may take a while for large folders."
+
+#: src/application/history.py:122
+msgid "没有可新增的作品下载记录。"
+msgstr "No new downloads to add."
+
+#: src/application/history.py:125
+#, python-brace-format
+msgid "将添加以下 {count} 个作品 ID："
+msgstr "Found {count} new video IDs."
+
+#: src/application/history.py:128
+msgid "确认追加下载记录请输入 YES，直接回车取消："
+msgstr "Type YES to add these IDs or press Enter to cancel. "
+
+#: src/application/history.py:138
+#, python-brace-format
+msgid "已新增 {count} 条作品下载记录。"
+msgstr "Added {count} entries to the download history."
+
+#: src/application/history.py:140
+msgid "视频文件已变化，请重新预览后再导入。"
+msgstr "The video files changed. Review the list again before importing."
+
+#: src/application/history.py:143
+#, python-brace-format
+msgid "导入作品下载记录失败：{error}"
+msgstr "Could not import download history ({error})"
+
 #~ msgid "批量下载视频原画(TikTok)"
 #~ msgstr "Batch Download Video original file (TikTok)"
 
