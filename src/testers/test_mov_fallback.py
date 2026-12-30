@@ -107,3 +107,10 @@ def test_existing_mov_skips_download_without_record(tmp_path, live):
         assert tasks == []
     assert skipped == {"123"}
     assert existing.read_bytes() == MOV
+
+
+def test_response_without_video_payload_does_not_override_known_suffix(tmp_path):
+    cache, actual = tmp_path / "cache", tmp_path / "clip.mp4"
+    cache.write_bytes(MOV)
+    response = Mock(status_code=416, headers={})
+    assert asyncio.run(Downloader._media_target(cache, actual, response)) == actual
