@@ -651,6 +651,9 @@ class Downloader:
                     response.headers,
                     suffix,
                 )
+                if cover_paths:
+                    actual = cover_paths.get(suffix, actual)
+                    suffix = actual.suffix[1:]
                 length += position
                 self._record_response(
                     response,
@@ -665,9 +668,9 @@ class Downloader:
                     case 1:
                         return await self.download_file(
                             temp,
-                            cover_paths.get(suffix, actual)
-                            if cover_paths
-                            else actual.with_suffix(f".{suffix}"),
+                            actual.with_suffix(
+                                f".{suffix}",
+                            ),
                             show,
                             id_,
                             response,
@@ -956,7 +959,7 @@ class Downloader:
     ) -> tuple[int, str]:
         suffix = (
             self.__extract_type(
-                (headers.get("Content-Type") or "").partition(";")[0].strip().lower(),
+                headers.get("Content-Type"),
             )
             or suffix
         )
@@ -984,7 +987,8 @@ class Downloader:
         return position
 
     def __extract_type(self, content: str) -> str:
-        if not (s := self.CONTENT_TYPE_MAP.get(content)):
+        media_type = (content or "").partition(";")[0].strip().lower()
+        if not (s := self.CONTENT_TYPE_MAP.get(media_type)):
             return self.__unknown_type(content)
         return s
 
