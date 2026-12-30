@@ -1,4 +1,6 @@
-from asyncio import Semaphore, gather
+import weakref
+from asyncio import Lock, Semaphore, gather
+from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
 from shutil import move
@@ -59,6 +61,9 @@ class Downloader:
         "audio/mpeg": "mp3",
         "application/octet-stream": "mp4",
     }
+    _cover_locks: weakref.WeakValueDictionary[Path, Lock] = (
+        weakref.WeakValueDictionary()
+    )
     WRITE_BUFFER_SIZE = 1024 * 1024 * 100
 
     def __init__(
@@ -589,8 +594,11 @@ class Downloader:
             if not content_type.startswith("image/") or suffix == default:
                 continue
             # 只有发生格式回退时才加类型，以免两张封面实际都是 JPEG。
-            stem = name if kind == "static" and suffix == "png" else f"{name}_{kind}"
-            paths[suffix] = root.with_name(f"{stem}.{suffix}")
+            if kind == "static" and suffix == "png":
+                paths[suffix] = root.with_name(f"{name}.png")
+            else:
+                # 作品本身也可能叫 name_dynamic，回退文件不能占用另一作品的默认路径。
+                paths[suffix] = root.parent / "Covers" / f"{name}_{kind}.{suffix}"
         return paths
 
     def check_deal_music(
@@ -621,7 +629,13 @@ class Downloader:
         semaphore: Semaphore = None,
         transcription_files: list[Path] | None = None,
     ) -> bool | None:
-        async with semaphore or self.semaphore:
+        # 同一缓存的重复任务串行处理，等待后再检查一次最终文件。
+        lock = (
+            self._cover_locks.setdefault(temp, Lock()) if cover_paths else nullcontext()
+        )
+        async with lock, semaphore or self.semaphore:
+            if cover_paths and any(self.is_exists(p) for p in cover_paths.values()):
+                return True
             client = self.client_tiktok if tiktok else self.client
             headers = self.__adapter_headers(
                 headers,
@@ -653,6 +667,7 @@ class Downloader:
                 )
                 if cover_paths:
                     actual = cover_paths.get(suffix, actual)
+                    actual.parent.mkdir(exist_ok=True)
                     suffix = actual.suffix[1:]
                 length += position
                 self._record_response(
