@@ -1,7 +1,7 @@
 from shutil import move
 from typing import TYPE_CHECKING
 
-from .csv import CSVLogger
+from .csv import CSVLogger, CSVTextLogger
 from .sqlite import SQLLogger
 from .text import BaseTextLogger
 from .xlsx import XLSXLogger
@@ -610,6 +610,7 @@ class RecordManager:
     }
     DataLogger = {
         "csv": CSVLogger,
+        "csv_text": CSVTextLogger,
         "xlsx": XLSXLogger,
         "sql": SQLLogger,
         # "mysql": BaseTextLogger,

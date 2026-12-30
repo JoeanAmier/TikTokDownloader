@@ -404,7 +404,7 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
 <tr>
 <td align="center">storage_format</td>
 <td align="center">str</td>
-<td align="center"><a href="#supplement"><sup>3</sup></a>采集数据持久化储存格式，支持：<code>csv</code>、<code>xlsx</code>、<code>sql</code>(SQLite)</td>
+<td align="center"><a href="#supplement"><sup>3</sup></a>采集数据持久化储存格式，支持：<code>csv</code>、<code>csv_text</code>、<code>xlsx</code>、<code>sql</code>(SQLite)</td>
 <td align="center">不保存</td>
 </tr>
 <tr>
@@ -759,6 +759,10 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
 ```
 
 <p>使用 <code>XLSX</code> 格式储存程序采集数据。</p>
+
+<p>需要向其他程序导入原始数据时，使用 <code>csv</code>。表格软件直接打开 CSV 时可能把长数字转换为数值，导致末位变化或前导零消失。可优先使用 <code>xlsx</code>，也可将 <code>storage_format</code> 设置为 <code>csv_text</code>。</p>
+
+<p><code>csv_text</code> 另存为 <code>文件名.text.csv</code>，重复采集会向该文件追加数据，普通 <code>文件名.csv</code> 保持不变。作品 ID、评论及回复 ID、账号标识、直播 ID、热榜 ID、视频 URI 等标识符为超过 15 位或带前导零的纯数字时，会在开头写入英文单引号。容易被当作表达式的文本（如以 <code>@</code> 或 <code>=</code> 开头的说明）也会加单引号。部分软件会显示这个单引号。此选项无法恢复此前被表格软件改写的数字。</p>
 <h3>文件大小限制</h3>
 
 ```json
