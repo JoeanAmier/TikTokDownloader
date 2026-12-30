@@ -1,5 +1,5 @@
 from asyncio import CancelledError
-from contextlib import suppress
+from contextlib import asynccontextmanager, suppress
 from shutil import move
 
 from aiosqlite import Row, connect
@@ -109,15 +109,17 @@ class Database:
         )
         await self.database.commit()
 
-    async def import_download_data(self, ids: list[str]) -> int:
+    @asynccontextmanager
+    async def import_download_data(self, ids: list[str]):
+        """调用方复核文件后再提交，复核或写入失败时回滚。"""
         try:
             async with self.database.executemany(
                 "INSERT OR IGNORE INTO download_data (ID) VALUES (?);",
                 ((id_,) for id_ in ids),
             ) as cursor:
                 count = cursor.rowcount
+            yield count
             await self.database.commit()
-            return count
         except BaseException:
             await self.database.rollback()
             raise

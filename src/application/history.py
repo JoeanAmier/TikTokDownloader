@@ -1,15 +1,20 @@
-from asyncio import to_thread
+from asyncio import create_subprocess_exec, wait_for
+from contextlib import suppress
 from pathlib import Path
 from re import IGNORECASE, compile
 from sqlite3 import Error as DatabaseError
 from stat import S_ISREG
-from subprocess import DEVNULL, TimeoutExpired, run
+from subprocess import DEVNULL
 
 from ..manager import DownloadRecorder
 from ..translation import _
 
 
 VIDEO = compile(r"[1-9][0-9]{18}\.(mp4|mov)", IGNORECASE)
+
+
+class _VideoChanged(Exception):
+    pass
 
 
 def _skip_directory(path: Path) -> bool:
@@ -25,7 +30,11 @@ def _videos(root: Path):
         raise NotADirectoryError(root)
     if any(_skip_directory(p) for p in (root, *root.parents)):
         return
-    for folder, dirs, files in root.walk(follow_symlinks=False):
+
+    def fail(error):
+        raise error
+
+    for folder, dirs, files in root.walk(on_error=fail, follow_symlinks=False):
         dirs[:] = [d for d in dirs if not _skip_directory(folder / d)]
         for name in files:
             if VIDEO.fullmatch(name):
@@ -33,48 +42,50 @@ def _videos(root: Path):
 
 
 def _file_stamp(path: Path):
-    try:
-        info = path.stat(follow_symlinks=False)
-    except OSError:
-        return None
+    info = path.stat(follow_symlinks=False)
     if S_ISREG(info.st_mode) and info.st_size:
         return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
 
 
-def _check_video(path: Path, ffmpeg: str) -> bool:
+async def _check_video(path: Path, ffmpeg: str) -> bool:
     # 仅解码本地 MOV/MP4 的第一条非封面视频轨，不写出文件。
+    # 区分文件读取失败和媒体无法解码，前者应停止整次预览。
+    with path.open("rb") as file:
+        file.read(1)
+    command = [
+        ffmpeg,
+        "-nostdin",
+        "-v",
+        "error",
+        "-xerror",
+        "-abort_on",
+        "empty_output",
+        "-protocol_whitelist",
+        "file",
+        "-f",
+        "mov",
+        "-threads",
+        "1",
+        "-i",
+        str(path),
+        "-map",
+        "0:V:0",
+        "-f",
+        "null",
+        "-",
+    ]
+    process = await create_subprocess_exec(
+        *command, stdin=DEVNULL, stdout=DEVNULL, stderr=DEVNULL
+    )
     try:
-        result = run(
-            [
-                ffmpeg,
-                "-nostdin",
-                "-v",
-                "error",
-                "-xerror",
-                "-abort_on",
-                "empty_output",
-                "-protocol_whitelist",
-                "file",
-                "-f",
-                "mov",
-                "-threads",
-                "1",
-                "-i",
-                str(path),
-                "-map",
-                "0:V:0",
-                "-f",
-                "null",
-                "-",
-            ],
-            stdin=DEVNULL,
-            stdout=DEVNULL,
-            stderr=DEVNULL,
-            timeout=180,
-        )
-    except TimeoutExpired:
+        return await wait_for(process.wait(), timeout=180) == 0
+    except TimeoutError:
         return False
-    return result.returncode == 0
+    finally:
+        if process.returncode is None:
+            with suppress(ProcessLookupError):
+                process.kill()
+            await process.wait()
 
 
 async def _preview(root: Path, recorder: DownloadRecorder, ffmpeg: str):
@@ -87,7 +98,7 @@ async def _preview(root: Path, recorder: DownloadRecorder, ffmpeg: str):
         if await recorder.has_id(id_):
             known.add(id_)
             continue
-        if (stamp := _file_stamp(path)) and await to_thread(_check_video, path, ffmpeg):
+        if (stamp := _file_stamp(path)) and await _check_video(path, ffmpeg):
             preview[id_] = (path, stamp)
             known.add(id_)
     return preview
@@ -120,11 +131,13 @@ async def import_video_history(recorder: DownloadRecorder, ffmpeg: str | None):
             != "YES"
         ):
             return
-        if any(_file_stamp(path) != stamp for path, stamp in preview.values()):
-            console.warning(_("视频文件已变化，请重新预览后再导入。"))
-            return
-        count = await recorder.database.import_download_data(ids)
+        async with recorder.database.import_download_data(ids) as count:
+            # 在提交前复核文件。预览后或插入期间的变化均会回滚整个批次。
+            if any(_file_stamp(path) != stamp for path, stamp in preview.values()):
+                raise _VideoChanged
         console.info(_("已新增 {count} 条作品下载记录。").format(count=count))
+    except _VideoChanged:
+        console.warning(_("视频文件已变化，请重新预览后再导入。"))
     except (OSError, ValueError, DatabaseError) as error:
         console.error(
             _("导入作品下载记录失败：{error}").format(error=error), markup=False
