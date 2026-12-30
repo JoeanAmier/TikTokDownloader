@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Callable, Union
 
 from pydantic import ValidationError
+from rich.progress import MofNCompleteColumn, Progress, TextColumn, BarColumn
 
 # from ..custom import failure_handling
 from ..custom import suspend
@@ -39,6 +40,7 @@ from ..interface import (
 )
 from ..link import Extractor as LinkExtractor
 from ..link import ExtractorTikTok
+from ..link.requester import Requester
 from ..manager import Cache
 from ..models import (
     GeneralSearch,
@@ -893,7 +895,8 @@ class TikTok:
         self,
         select="",
     ):
-        await self.__detail_secondary_menu(
+        await self.__secondary_menu(
+            _("请选择作品链接来源"),
             self.__function_detail_tiktok,
             select or safe_pop(self.run_command),
         )
@@ -935,21 +938,51 @@ class TikTok:
         tiktok=False,
     ):
         root, params, logger = self.record.run(self.parameter)
-        link_obj = self.links_tiktok if tiktok else self.links
         async with logger(root, console=self.console, **params) as record:
-            while url := self._inquire_input(_("作品")):
-                ids = await link_obj.run(url)
-                if not any(ids):
-                    self.logger.warning(_("{url} 提取作品 ID 失败").format(url=url))
-                    continue
-                self.console.print(
-                    _("共提取到 {count} 个作品，开始处理！").format(count=len(ids))
+            while text := self._inquire_input(_("作品")):
+                await self._process_detail_links(text, tiktok, record)
+
+    async def _process_detail_links(self, text: str, tiktok: bool, record):
+        # 按输入中的 URL 逐个解析，以免原链、分享链接等按匹配规则重新分组。
+        urls = Requester.URL.findall(text)
+        if not urls:
+            self.logger.warning(_("未找到作品链接"))
+            return
+        links = self.links_tiktok if tiktok else self.links
+        total = len(urls)
+        width = len(str(total))
+        size = 10
+        for offset in range(0, total, size):
+            items = []
+            with Progress(
+                TextColumn("{task.description}"),
+                BarColumn(),
+                MofNCompleteColumn(),
+                console=self.console,
+                auto_refresh=False,
+            ) as progress:
+                task = progress.add_task(
+                    _("处理作品链接"), total=total, completed=offset
                 )
-                await self._handle_detail(
-                    ids,
-                    tiktok,
-                    record,
-                )
+                progress.refresh()
+                for index, url in enumerate(urls[offset : offset + size], offset + 1):
+                    ids = await links.run(url)
+                    # 沿用原有的请求间隔、提取、记录和筛选逻辑，仅在当前批次结束后下载。
+                    rows = (
+                        await self._handle_detail(ids, tiktok, record, api=True)
+                        if ids
+                        else None
+                    )
+                    if rows:
+                        for row in rows:
+                            items.append(dict(row, link_index=str(index).zfill(width)))
+                    else:
+                        self.logger.warning(
+                            _("第 {index} 个链接未取得可下载的作品").format(index=index)
+                        )
+                    progress.update(task, completed=index, refresh=True)
+            if items:
+                await self.downloader.run(items, "detail", tiktok=tiktok)
 
     async def __detail_inquire_tiktok(
         self,
@@ -978,15 +1011,11 @@ class TikTok:
         self,
         tiktok=False,
     ):
+        if not (text := self.txt_inquire()):
+            return
         root, params, logger = self.record.run(self.parameter)
         async with logger(root, console=self.console, **params) as record:
-            await self._read_from_txt(
-                tiktok,
-                "detail",
-                _("从文本文档提取作品 ID 失败"),
-                self._handle_detail,
-                record=record,
-            )
+            await self._process_detail_links(text, tiktok, record)
 
     async def __detail_txt_tiktok(
         self,
@@ -1758,7 +1787,7 @@ class TikTok:
                 try:
                     with t.open("r", encoding=self.ENCODE) as f:
                         return f.read()
-                except UnicodeEncodeError as e:
+                except (UnicodeDecodeError, OSError) as e:
                     self.logger.warning(
                         _("{path} 文件读取异常: {error}").format(path=path, error=e)
                     )

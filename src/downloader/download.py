@@ -838,7 +838,9 @@ class Downloader:
         """生成作品文件名称"""
         return beautify_string(
             self.cleaner.filter_name(
-                self.split.join(data[i] for i in self.name_format),
+                self.split.join(
+                    str(data[key]) for key in self.name_format if data.get(key)
+                ),
                 data["id"],
             ),
             length=self.name_length,
