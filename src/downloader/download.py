@@ -639,6 +639,39 @@ class Downloader:
                 except DownloadSkipped:
                     return False
 
+    async def _write_cache(
+        self,
+        cache: Path,
+        actual: Path,
+        response: Response,
+        content: int,
+        position: int,
+        progress: Progress,
+        task_id,
+    ) -> None:
+        if response.status_code == 416:
+            return
+        with disk_errors(cache):
+            self.storage.preflight(cache, actual, content, position)
+            received = 0
+            expected = content - position
+            buffer = bytearray()
+            async with open(cache, "ab" if position else "wb", buffering=0) as f:
+                async for chunk in response.aiter_content(self.chunk):
+                    received += len(chunk)
+                    if expected and received > expected:
+                        await self._stop_stream(response)
+                        raise RequestException(_("响应数据超出声明长度"))
+                    buffer.extend(chunk)
+                    if len(buffer) >= self.WRITE_BUFFER_SIZE:
+                        await self.storage.write(f, cache, buffer)
+                        buffer = bytearray()
+                    progress.update(task_id, advance=len(chunk))
+                if not received or (expected and received != expected):
+                    raise RequestException(_("响应为空或下载不完整"))
+                if buffer:
+                    await self.storage.write(f, cache, buffer)
+
     @staticmethod
     async def _stop_stream(response: Response) -> None:
         response.quit_now.set()
@@ -814,33 +847,12 @@ class Downloader:
             completed=position,
         )
         try:
-            if response.status_code != 416:
-                with disk_errors(cache):
-                    self.storage.preflight(cache, actual, content, position)
-                    received = 0
-                    expected = content - position
-                    buffer = bytearray()
-                    async with open(
-                        cache, "ab" if position else "wb", buffering=0
-                    ) as f:
-                        async for chunk in response.aiter_content(self.chunk):
-                            received += len(chunk)
-                            if expected and received > expected:
-                                await self._stop_stream(response)
-                                raise RequestException(_("响应数据超出声明长度"))
-                            buffer.extend(chunk)
-                            if len(buffer) >= self.WRITE_BUFFER_SIZE:
-                                await self.storage.write(f, cache, buffer)
-                                buffer = bytearray()
-                            progress.update(task_id, advance=len(chunk))
-                        if not received or (expected and received != expected):
-                            raise RequestException(_("响应为空或下载不完整"))
-                        if buffer:
-                            await self.storage.write(f, cache, buffer)
-        except LowSpace:
-            # curl_cffi 会在后台继续接收数据，等待用户输入前先停止本次传输。
-            await self._stop_stream(response)
-            raise
+            try:
+                await self._write_cache(
+                    cache, actual, response, content, position, progress, task_id
+                )
+            finally:
+                progress.remove_task(task_id)
         except RequestException as e:
             self.log.warning(
                 _("{show} 下载中断，错误信息：{error}").format(show=show, error=e)
@@ -848,8 +860,10 @@ class Downloader:
             # self.delete_file(cache)
             await self.recorder.delete_id(id_)
             return False
-        finally:
-            progress.remove_task(task_id)
+        except LowSpace:
+            # curl_cffi 会在后台继续接收数据，等待用户输入前先停止本次传输。
+            await self._stop_stream(response)
+            raise
         await self.storage.save(cache, actual)
         if hasattr(count, "completed_files"):
             count.completed_files.append((show, id_))
