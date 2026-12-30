@@ -663,7 +663,9 @@ class APIServer(TikTok):
         tiktok=False,
     ):
         root, params, logger = self.record.run(self.parameter)
-        async with logger(root, console=self.console, **params) as record:
+        async with logger(
+            root, console=self.console, interactive=False, **params
+        ) as record:
             if data := await self._handle_detail(
                 [extract.detail_id],
                 tiktok,

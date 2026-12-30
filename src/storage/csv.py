@@ -39,13 +39,18 @@ class CSVLogger(BaseTextLogger):
         self.field_keys = field_keys
 
     async def __aenter__(self):
-        self.file = self.path.open("a", encoding=self.encode, newline="")
+        self.file = self._with_retry(
+            self.path, lambda: self.path.open("a", encoding=self.encode, newline="")
+        )
+        if self.file is None:
+            return self
         self.writer = writer(self.file)
         await self.title()
         return self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
-        self.file.close()
+        if self.file is not None:
+            self.file.close()
 
     async def title(self):
         if getsize(self.path) == 0:

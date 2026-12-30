@@ -1,4 +1,5 @@
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING
 
 from openpyxl import Workbook, load_workbook
@@ -39,15 +40,56 @@ class XLSXLogger(BaseTextLogger):
         self.field_keys = field_keys
 
     async def __aenter__(self):
-        self.book = load_workbook(self.path) if self.path.exists() else Workbook()
+        self.book = self._with_retry(self.path, self._open_book)
+        if self.book is None:
+            return self
         self.sheet = self.book.active
         self.title()
         return self
 
+    def _open_book(self):
+        self.original = self._version()
+        if self.original is None:
+            return Workbook()
+        # Excel 打开工作簿时可能允许只读，先确认可写，重试后再读入最新内容。
+        with self.path.open("r+b") as stream:
+            return load_workbook(stream)
+
+    def _version(self):
+        try:
+            info = self.path.stat()
+        except FileNotFoundError:
+            return None
+        return info.st_mtime_ns, info.st_size
+
+    def _publish(self, pending):
+        if self._version() != self.original:
+            self.console.warning(
+                _("{path} 已被修改，采集结果另存至 {file}。").format(
+                    path=self.path, file=pending
+                )
+            )
+            return True
+        pending.replace(self.path)
+        return False
+
     async def __aexit__(self, exc_type, exc_val, exc_tb):
+        if self.book is None:
+            return
         try:
             if exc_type is None:
-                self.book.save(self.path)
+                # 输出过程中也可能被打开。只重试替换文件，不重复写行或截断原工作簿。
+                with NamedTemporaryFile(
+                    dir=self.path.parent, prefix="Export-", suffix=".xlsx", delete=False
+                ) as tmp:
+                    pending = Path(tmp.name)
+                keep = False
+                try:
+                    self.book.save(pending)
+                    keep = self._with_retry(self.path, lambda: self._publish(pending))
+                finally:
+                    if not keep:
+                        pending.unlink(missing_ok=True)
         finally:
             self.book.close()
 
