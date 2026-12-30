@@ -76,6 +76,7 @@ class Extractor:
     }
 
     def __init__(self, params: "Parameter"):
+        self.parameter = params
         self.log: "BaseLogger" = params.logger
         self.date_format: str = params.date_format
         self.cleaner = params.CLEANER
@@ -578,7 +579,7 @@ class Extractor:
             )
         if use_original_quality and self.download and self.original_quality:
             uri = self.safe_extract(data, "video.play_addr.uri")
-            if uri:
+            if uri and not self.parameter.music_only:
                 original_url = self.generate_original_quality_url(uri)
                 if result := await self.__request_video_size(original_url):
                     original_size, original_url = result

@@ -173,6 +173,7 @@ class Parameter:
         self.split = self.__check_split(split)
         self.folder_mode = self.check_bool_false(folder_mode)
         self.music = self.check_bool_false(music)
+        self.__set_music_only(kwargs.get("music_only", False))
         self.truncate = self.__check_truncate(truncate)
         self.storage_format = self.__check_storage_format(storage_format)
         self.dynamic_cover = self.check_bool_false(dynamic_cover)
@@ -256,6 +257,7 @@ class Parameter:
             "split": self.__check_split,
             "folder_mode": self.check_bool_false,
             "music": self.check_bool_false,
+            "music_only": self.__set_music_only,
             "truncate": self.__check_truncate,
             "storage_format": self.__check_storage_format,
             "dynamic_cover": self.check_bool_false,
@@ -566,6 +568,9 @@ class Parameter:
             10,
         )
 
+    def __set_music_only(self, value: bool) -> None:
+        self.music_only = self.check_bool_false(value)
+
     def __check_storage_format(self, storage_format: str) -> str:
         if storage_format in RecordManager.DataLogger.keys():
             self.logger.info(f"storage_format 参数已设置为 {storage_format}", False)
@@ -875,6 +880,7 @@ class Parameter:
             "split": self.split,
             "folder_mode": self.folder_mode,
             "music": self.music,
+            "music_only": self.music_only,
             "truncate": self.truncate,
             "storage_format": self.storage_format,
             "cookie": self.cookie_str or self.cookie_dict,

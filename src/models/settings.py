@@ -78,6 +78,7 @@ class Settings(BaseModel):
     split: str | None = None
     folder_mode: bool | None = None
     music: bool | None = None
+    music_only: bool | None = None
     truncate: int | None = None
     storage_format: str | None = None
     cookie: str | dict = ""

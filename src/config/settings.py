@@ -70,6 +70,7 @@ class Settings:
         "split": "-",
         "folder_mode": False,
         "music": False,
+        "music_only": False,
         "truncate": 50,
         "storage_format": "",
         "cookie": "",
