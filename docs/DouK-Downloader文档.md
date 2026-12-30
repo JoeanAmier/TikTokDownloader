@@ -175,7 +175,7 @@ class TikTokParams(Params):
 <li>项目支持使用 <code>CSV</code>、<code>XLSX</code>、<code>SQLite</code> 格式文件储存采集数据。</li>
 <li>配置文件 <code>settings.json</code> 的 <code>storage_format</code> 参数可设置数据储存格式类型，如果不设置该参数，程序不会储存任何数据至文件。</li>
 <li><code>采集作品评论数据</code>、<code>采集账号详细数据</code>、<code>采集搜索结果数据</code>、<code>采集抖音热榜数据</code> 模式必须设置 <code>storage_format</code> 参数才能正常使用。</li>
-<li>程序所有数据均储存至配置文件 <code>root</code> 参数路径下的 <code>Data</code> 文件夹。</li>
+<li>数据默认储存至配置文件 <code>root</code> 下的 <code>Data</code> 文件夹。单独设置 <code>accounts_urls</code> 的 <code>path</code> 后，该账号的数据储存至对应目录下的 <code>Data</code> 文件夹。</li>
 </ul>
 <h2>文本文档</h2>
 <p>项目部分功能支持从文本文档（TXT）读取链接，如需使用，请在计算机任意路径创建一个空白文本文档，然后编辑文件内容，每行输入单个链接，编辑完成后保存文件。</p>
@@ -307,9 +307,15 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
 <td align="center">启用</td>
 </tr>
 <tr>
-<td align="center">accounts_urls[mark, url, tab, earliest, latest, enable]</td>
-<td align="center">list[dict[str, str, str, Any, str, bool]]</td>
-<td align="center"><a href="#supplement"><sup>3</sup></a>抖音平台：账号标识，账号链接，主页标签，最早发布日期，最晚发布日期，是否启用；作为 <code>批量下载账号作品</code> 模式选项，支持多账号，以字典格式包含六个参数</td>
+<td align="center"><i>path</i></td>
+<td align="center">str</td>
+<td align="center">仅用于本地配置 <code>accounts_urls</code> 的抖音账号批量下载。填写绝对目录（如 <code>D:/Videos</code> 或 <code>/mnt/videos</code>），该账号的作品和 <code>Data</code> 保存在此目录下。目录不存在时自动创建，路径无效或创建失败时提示并跳过该账号。下载记录仍按作品 ID 全局去重。</td>
+<td align="center">空，沿用 <code>root</code></td>
+</tr>
+<tr>
+<td align="center">accounts_urls[mark, url, tab, earliest, latest, path, enable]</td>
+<td align="center">list[dict]</td>
+<td align="center"><a href="#supplement"><sup>3</sup></a>抖音账号标识、账号链接、主页标签、最早和最晚发布日期、可选下载目录和启用开关。<code>批量下载账号作品</code> 支持配置多个账号。</td>
 <td align="center">无</td>
 <tr>
 <td align="center">mix_urls[mark, url, enable]</td>
@@ -326,7 +332,7 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
 <tr>
 <td align="center">accounts_urls_tiktok[mark, url, tab, earliest, latest, enable]</td>
 <td align="center">list[dict[str, str, str, Any, str, bool]]</td>
-<td align="center"><a href="#supplement"><sup>3</sup></a>TikTok 平台；参数规则与 <code>accounts_urls</code> 一致</td>
+<td align="center"><a href="#supplement"><sup>3</sup></a>TikTok 平台沿用 <code>accounts_urls</code> 的参数规则，不支持单独设置 <code>path</code></td>
 <td align="center">无</td>
 </tr>
 <tr>
@@ -556,6 +562,7 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
       "tab": "post",
       "earliest": "2024/3/1",
       "latest": "2024/7/1",
+      "path": "",
       "enable": true
     },
     {
@@ -567,7 +574,7 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
       "enable": false
     }
   ],
-  "accounts_urls_tiktok": "参数规则与 accounts_urls 一致",
+  "accounts_urls_tiktok": "沿用 accounts_urls 的参数规则，不支持 path",
   "mix_urls": [
     {
       "mark": "",
