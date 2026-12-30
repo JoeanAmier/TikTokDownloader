@@ -107,6 +107,10 @@ class DetailTikTokExtractor:
             or item["id"]
         )
         item["title"] = Extractor.work_title(data)
+        for key in ("width", "height"):
+            item[key] = Extractor.safe_extract(data, key) or Extractor.safe_extract(
+                data, f"video.{key}", -1
+            )
         item["create_timestamp"] = Extractor.safe_extract(data, "create_time")
         item["create_time"] = self.__format_date(item["create_timestamp"])
         item["type"] = _("视频")

@@ -114,3 +114,37 @@ def test_extracted_fields_reach_filename_without_modifying_data():
     assert d.generate_detail_name(item) == "xiaolin_1700000000_标题_1080x1920"
     record.save.assert_awaited_once_with(["123", "正文 #话题"])
     assert item["desc"] == "正文 #话题"
+
+
+def test_only_description_fallback_strips_separate_hashtags():
+    title = Extractor.work_title
+    assert title(SimpleNamespace(item_title="  ", desc="C#入门 #开发")) == "C#入门"
+    assert (
+        title(SimpleNamespace(title="标题 #1\n后续内容", desc="描述"))
+        == "标题 #1 后续内容"
+    )
+    assert (
+        title(SimpleNamespace(item_title=123, imagePost=SimpleNamespace(title="作品")))
+        == "作品"
+    )
+    assert title(SimpleNamespace(desc="Issue#123 #开发")) == "Issue#123"
+
+
+def test_alternative_extractor_preserves_optional_dimensions():
+    from src.module.tiktok_unofficial import DetailTikTokExtractor
+
+    e = DetailTikTokExtractor(SimpleNamespace(date_format="%Y%m%d", CLEANER=Cleaner()))
+    d = configured("id resolution")
+    for fields in (
+        {"width": 720, "height": 1280},
+        {"video": {"width": 720, "height": 1280}},
+        {},
+    ):
+        item = {}
+        e.extract_detail_tiktok(
+            item,
+            Extractor.generate_data_object(
+                dict(id="10", title="标题", create_time=1700000000, **fields)
+            ),
+        )
+        assert d.generate_detail_name(item) == ("10_720x1280" if fields else "10")

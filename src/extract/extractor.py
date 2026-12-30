@@ -300,15 +300,16 @@ class Extractor:
     @classmethod
     def work_title(cls, data: SimpleNamespace) -> str:
         """优先用独立标题。没有时保留首行话题前的文字，例如 C# 入门 #编程。"""
-        title = (
-            cls.safe_extract(data, "item_title")
-            or cls.safe_extract(data, "imagePost.title")
-            or cls.safe_extract(data, "title")
-            or cls.safe_extract(data, "desc")
-        )
-        if not isinstance(title, str) or not title.strip():
+        for key in ("item_title", "imagePost.title", "title"):
+            value = cls.safe_extract(data, key)
+            if isinstance(value, str) and value.strip():
+                return " ".join(value.split())
+        desc = cls.safe_extract(data, "desc")
+        if not isinstance(desc, str) or not desc.strip():
             return ""
-        return split(r"#(?=\S)", title.strip().splitlines()[0], maxsplit=1)[0].strip()
+        # 只有描述回退才移除独立话题，避免误截 C#入门、Issue#123 等标题。
+        line = desc.strip().splitlines()[0]
+        return split(r"(?:^|\s+)#(?=\S)", line, maxsplit=1)[0].strip()
 
     def __clean_description(self, desc: str) -> str:
         return self.cleaner.clear_spaces(self.cleaner.filter(desc))
