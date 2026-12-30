@@ -160,3 +160,53 @@ def test_switch_language_between_extraction_and_download(
     labels = {"video": _("视频"), "photo": _("图集"), "live": _("实况")}
     for task in tasks:
         assert task[3].startswith(f"【{labels[task[0]]}】")
+
+
+def test_older_pending_settings_cannot_revert_newer_scope(params):
+    params.set_browser_info = Mock()
+    params.set_cookie = Mock()
+    params.set_urls_params = Mock()
+
+    async def apply():
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def wait_first(*_):
+            if not entered.is_set():
+                entered.set()
+                await release.wait()
+
+        params.set_proxy = wait_first
+        older = asyncio.create_task(
+            params.set_settings_data(SettingsModel(download_scope="video").model_dump())
+        )
+        await entered.wait()
+        try:
+            await params.set_settings_data(
+                SettingsModel(download_scope="gallery").model_dump()
+            )
+        finally:
+            release.set()
+            await older
+        await params.set_settings_data(SettingsModel().model_dump())
+        assert params.download_scope == "gallery"
+
+    asyncio.run(apply())
+
+
+def test_failed_settings_keep_previous_scope(params, tmp_path):
+    params.set_browser_info = Mock()
+    params.set_cookie = Mock()
+    params.set_urls_params = Mock()
+    params.set_proxy = AsyncMock(side_effect=RuntimeError)
+    settings = SettingsModel(download_scope="gallery")
+    with pytest.raises(RuntimeError):
+        asyncio.run(params.set_settings_data(settings.model_dump()))
+    assert params.download_scope == "all"
+
+    params.set_proxy = AsyncMock()
+    path = tmp_path / "existing-file"
+    path.touch()
+    settings.root = str(path)
+    with pytest.raises(FileExistsError):
+        asyncio.run(params.set_settings_data(settings.model_dump()))
+    assert params.download_scope == "all"

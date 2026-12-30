@@ -180,6 +180,7 @@ class Parameter:
         self.twc_tiktok = self.check_str(twc_tiktok)
         self.download = self.check_bool_true(download)
         self.__set_download_scope(kwargs.get("download_scope", "all"))
+        self._scope_requested = self._scope_applied = 0
         self.transcribe = self.check_bool_false(transcribe)
         self.transcription_model = self.check_str(transcription_model) or "small"
         self.transcription_language = self.check_str(transcription_language)
@@ -935,6 +936,10 @@ class Parameter:
                 "browser_info_tiktok",
             ),
         )
+        scope = data.pop("download_scope", None)
+        if scope is not None:
+            self._scope_requested += 1
+            request = self._scope_requested
         await self.set_proxy(
             data.pop(
                 "proxy",
@@ -944,6 +949,10 @@ class Parameter:
             ),
         )
         self.set_general_params(data)
+        # 并发请求可能乱序完成，只让成功的新请求覆盖下载范围。
+        if scope is not None and request > self._scope_applied:
+            self.__set_download_scope(scope)
+            self._scope_applied = request
 
     async def __update_cookie_data(self, data: dict) -> None:
         for i, j in zip(("cookie", "cookie_tiktok"), (_("抖音"), "TikTok")):
