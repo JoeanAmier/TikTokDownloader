@@ -239,3 +239,35 @@ def test_failed_gallery_does_not_remove_existing_directories(tmp_path):
         asyncio.run(d.batch_processing(data, root))
     assert (root / "1").is_dir()
     assert not (root / "2").exists()
+
+
+def test_partial_folder_request_only_applies_supplied_options(tmp_path):
+    from fastapi import FastAPI
+    from src.application.main_server import APIServer
+
+    server = APIServer.__new__(APIServer)
+    server.server = FastAPI()
+    p = Parameter.__new__(Parameter)
+    p._Parameter__CHECK = {"gallery_folder": p.check_bool_false}
+    p.set_settings_data = AsyncMock(
+        side_effect=AssertionError("unexpected full update")
+    )
+    p.get_settings_data = lambda: {"gallery_folder": p.gallery_folder}
+    p.split, p.name_length, p.desc_length = "_", 128, 64
+    p.name_format, p.folder_name_format = ["id"], ["nickname"]
+    p.folder_mode, p.gallery_folder = False, False
+    p.root, p.console, p.logger = tmp_path, Mock(), Mock()
+    server.parameter = p
+    server.downloader = setup_download(tmp_path, False, False, [])
+    server.cache = Cache(p, Mock(), False, False)
+    server.setup_routes()
+    handler = next(
+        r.endpoint
+        for r in server.server.routes
+        if r.path == "/settings" and "POST" in r.methods
+    )
+    result = asyncio.run(handler(SettingsModel(gallery_folder=True)))
+    assert result.gallery_folder is True
+    assert server.downloader.gallery_folder is server.cache.gallery_folder is True
+    assert server.cache.folder_keys == ["nickname"]
+    p.set_settings_data.assert_not_awaited()

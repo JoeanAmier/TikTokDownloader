@@ -54,6 +54,17 @@ __all__ = ["Parameter"]
 
 
 class Parameter:
+    NAMING_OPTIONS = frozenset(
+        {
+            "folder_mode",
+            "folder_name_format",
+            "gallery_folder",
+            "name_format",
+            "split",
+            "name_length",
+            "desc_length",
+        }
+    )
     NAME_KEYS = (
         "id",
         "desc",
@@ -1022,15 +1033,7 @@ class Parameter:
         for i, j in data.items():
             if j is not None:
                 checked = self.__CHECK[i](j)
-                if i in {
-                    "folder_mode",
-                    "folder_name_format",
-                    "gallery_folder",
-                    "name_format",
-                    "split",
-                    "name_length",
-                    "desc_length",
-                }:
+                if i in self.NAMING_OPTIONS:
                     setattr(self, i, checked)
 
     async def set_proxy(self, proxy: str | None, proxy_tiktok: str | None):
