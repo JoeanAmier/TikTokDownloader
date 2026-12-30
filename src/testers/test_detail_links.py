@@ -55,7 +55,6 @@ def test_mixed_urls_reserve_positions_for_missing_and_filtered_work():
         ("1", "1"),
         ("3", "3"),
         ("6", "6"),
-        ("7", "3"),
     ]
     assert cli.logger.warning.call_count == 3
     assert "7/7" in cli.console.file.getvalue()
@@ -139,3 +138,38 @@ def test_no_recognized_links_and_bad_text_file(tmp_path):
     cli.console.input.return_value = str(file)
     assert cli.txt_inquire() == ""
     assert cli.logger.warning.call_count == 2
+
+
+@pytest.mark.parametrize("tiktok", [True, False])
+def test_duplicates_across_batches_keep_first_successful_position(tiktok):
+    cli = make_cli()
+    stem = (
+        "https://www.tiktok.com/@example/video/"
+        if tiktok
+        else "https://www.douyin.com/video/"
+    )
+    first, retry = "1000000000000000001", "1000000000000000002"
+    events = []
+
+    def fetch(proc, c, p, key):
+        events.append(key)
+        if key == retry and events.count(key) == 1:
+            return None
+        return {"id": key}
+
+    cli.handle_detail_single.side_effect = fetch
+    ids = [first, retry] + [first] * 9 + [retry, retry]
+    text = "\n".join(stem + key for key in ids)
+    asyncio.run(cli._process_detail_links(text, tiktok, None))
+    assert events == [first, retry, retry]
+    batches = cli.downloader.run.await_args_list
+    assert [c.args[0] for c in batches] == [
+        [{"id": first, "link_index": "01"}],
+        [{"id": retry, "link_index": "12"}],
+    ]
+    assert cli.logger.warning.call_count == 1
+    assert "13/13" in cli.console.file.getvalue()
+
+    # 去重范围仅限于这次输入。
+    asyncio.run(cli._process_detail_links(stem + first, tiktok, None))
+    assert cli.downloader.run.await_args.args[0] == [{"id": first, "link_index": "1"}]

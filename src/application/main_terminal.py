@@ -952,6 +952,7 @@ class TikTok:
         total = len(urls)
         width = len(str(total))
         size = 10
+        queued = set()
         for offset in range(0, total, size):
             items = []
             with Progress(
@@ -967,15 +968,24 @@ class TikTok:
                 progress.refresh()
                 for index, url in enumerate(urls[offset : offset + size], offset + 1):
                     ids = await links.run(url)
-                    # 沿用原有的请求间隔、提取、记录和筛选逻辑，仅在当前批次结束后下载。
+                    # 重复链接保留原序号。之前没有成功提取的作品可再次尝试。
+                    pending = [i for i in dict.fromkeys(ids) if str(i) not in queued]
+                    if ids and not pending:
+                        progress.update(task, completed=index, refresh=True)
+                        continue
                     rows = (
-                        await self._handle_detail(ids, tiktok, record, api=True)
-                        if ids
+                        await self._handle_detail(pending, tiktok, record, api=True)
+                        if pending
                         else None
                     )
                     if rows:
                         for row in rows:
-                            items.append(dict(row, link_index=str(index).zfill(width)))
+                            key = str(row["id"])
+                            if key not in queued:
+                                queued.add(key)
+                                items.append(
+                                    dict(row, link_index=str(index).zfill(width))
+                                )
                     else:
                         self.logger.warning(
                             _("第 {index} 个链接未取得可下载的作品").format(index=index)
