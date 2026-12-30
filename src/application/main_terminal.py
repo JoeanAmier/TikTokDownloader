@@ -122,7 +122,7 @@ class TikTok:
         )
         self.extractor = Extractor(parameter)
         self.storage = bool(parameter.storage_format)
-        self.record = RecordManager()
+        self.record = RecordManager(interactive=not server_mode)
         self.settings = parameter.settings
         self.accounts = parameter.accounts_urls
         self.accounts_tiktok = parameter.accounts_urls_tiktok

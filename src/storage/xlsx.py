@@ -1,4 +1,7 @@
+from hashlib import file_digest
 from pathlib import Path
+from shutil import copymode
+from threading import Lock
 from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING
 
@@ -12,6 +15,8 @@ if TYPE_CHECKING:
     from ..tools import ColorfulConsole
 
 __all__ = ["XLSXLogger"]
+
+_publish_lock = Lock()
 
 
 class XLSXLogger(BaseTextLogger):
@@ -48,48 +53,61 @@ class XLSXLogger(BaseTextLogger):
         return self
 
     def _open_book(self):
-        self.original = self._version()
-        if self.original is None:
+        self.target = self.path.resolve()
+        self.original = None
+        try:
+            # Excel 可能允许只读。用同一个可写句柄读取内容，避免重试时沿用旧版本。
+            stream = self.target.open("r+b")
+        except FileNotFoundError:
             return Workbook()
-        # Excel 打开工作簿时可能允许只读，先确认可写，重试后再读入最新内容。
-        with self.path.open("r+b") as stream:
+        with stream:
+            self.original = file_digest(stream, "sha256").digest()
+            stream.seek(0)
             return load_workbook(stream)
 
     def _version(self):
         try:
-            info = self.path.stat()
+            with self.target.open("rb") as stream:
+                return file_digest(stream, "sha256").digest()
         except FileNotFoundError:
             return None
-        return info.st_mtime_ns, info.st_size
 
     def _publish(self, pending):
-        if self._version() != self.original:
-            self.console.warning(
-                _("{path} 已被修改，采集结果另存至 {file}。").format(
-                    path=self.path, file=pending
+        # 同一进程的两次并发导出不能同时通过检查。外部编辑则尽量保留两份。
+        with _publish_lock:
+            if self.path.resolve() != self.target or self._version() != self.original:
+                self.console.warning(
+                    _("{path} 已被修改，采集结果另存至 {file}。").format(
+                        path=self.path, file=pending
+                    )
                 )
-            )
-            return True
-        pending.replace(self.path)
-        return False
+                return True
+            if self.original is not None:
+                copymode(self.target, pending)
+            pending.replace(self.target)
+            return False
+
+    def _save_book(self):
+        # 只对最后的替换步骤重试，不重复写行或截断原工作簿。
+        pending = None
+        keep = False
+        try:
+            with NamedTemporaryFile(
+                dir=self.target.parent, prefix="Export-", suffix=".xlsx", delete=False
+            ) as tmp:
+                pending = Path(tmp.name)
+                self.book.save(tmp)
+            keep = self._with_retry(self.path, lambda: self._publish(pending))
+        finally:
+            if pending and not keep:
+                pending.unlink(missing_ok=True)
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         if self.book is None:
             return
         try:
             if exc_type is None:
-                # 输出过程中也可能被打开。只重试替换文件，不重复写行或截断原工作簿。
-                with NamedTemporaryFile(
-                    dir=self.path.parent, prefix="Export-", suffix=".xlsx", delete=False
-                ) as tmp:
-                    pending = Path(tmp.name)
-                keep = False
-                try:
-                    self.book.save(pending)
-                    keep = self._with_retry(self.path, lambda: self._publish(pending))
-                finally:
-                    if not keep:
-                        pending.unlink(missing_ok=True)
+                self._with_retry(self.path, self._save_book)
         finally:
             self.book.close()
 
