@@ -146,3 +146,21 @@ def test_backfill_preserves_record_and_existing_still(params):
     assert params.client.request.await_count == 1
     db.write_download_data.assert_not_awaited()
     db.delete_download_data.assert_not_awaited()
+
+
+def test_duplicate_work_only_queues_each_still_once(params):
+    params.live_photo_cover = True
+    params.recorder.database.has_download_data.return_value = True
+    source = dict(
+        aweme_id="42",
+        create_time=1700000000,
+        images=[slide("video1", "still1"), slide("video2", "still2")],
+    )
+    record = SimpleNamespace(field_keys=["downloads"], save=AsyncMock())
+    (item,) = asyncio.run(Extractor(params).run([source], record))
+    downloader = Downloader(params, server_mode=True)
+    asyncio.run(downloader.run([item, item.copy()], "detail"))
+    assert params.client.request.await_count == 2
+    folder = params.root / params.folder_name
+    assert (folder / "42_1_still.webp").read_bytes() == b"still1"
+    assert (folder / "42_2_still.webp").read_bytes() == b"still2"
