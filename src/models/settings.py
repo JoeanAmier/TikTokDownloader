@@ -92,6 +92,7 @@ class Settings(BaseModel):
     transcription_model: str | None = None
     transcription_language: str | None = None
     max_size: int | None = None
+    min_free_space: int | None = None
     chunk: int | None = None
     timeout: int | None = None
     max_retry: int | None = None

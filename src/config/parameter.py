@@ -183,6 +183,7 @@ class Parameter:
         self.transcription_model = self.check_str(transcription_model) or "small"
         self.transcription_language = self.check_str(transcription_language)
         self.max_size = self.__check_max_size(max_size)
+        self.__set_min_free_space(kwargs.get("min_free_space", 0))
         self.chunk = self.__check_chunk(chunk)
         self.timeout = self.__check_timeout(timeout)
         self.max_retry = self.__check_max_retry(max_retry)
@@ -266,6 +267,7 @@ class Parameter:
             "transcription_model": lambda value: self.check_str(value) or "small",
             "transcription_language": self.check_str,
             "max_size": self.__check_max_size,
+            "min_free_space": self.__set_min_free_space,
             "chunk": self.__check_chunk,
             "timeout": self.__check_timeout,
             "max_retry": self.__check_max_retry,
@@ -529,6 +531,9 @@ class Parameter:
         max_size = max(max_size, 0)
         self.logger.info(f"max_size 参数已设置为 {max_size}", False)
         return max_size
+
+    def __set_min_free_space(self, value: int) -> None:
+        self.min_free_space = self.__check_number_value(value, "min_free_space", 0, 0)
 
     def __check_chunk(self, chunk: int) -> int:
         return self.__check_number_value(
@@ -889,6 +894,7 @@ class Parameter:
             "transcription_model": self.transcription_model,
             "transcription_language": self.transcription_language,
             "max_size": self.max_size,
+            "min_free_space": self.min_free_space,
             "chunk": self.chunk,
             "max_retry": self.max_retry,
             "max_pages": self.max_pages,

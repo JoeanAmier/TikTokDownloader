@@ -1,7 +1,7 @@
 from asyncio import Semaphore, gather
 from datetime import datetime
 from pathlib import Path
-from shutil import move
+from functools import cached_property
 from time import time
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Callable, Union
@@ -34,6 +34,7 @@ from ..tools import (
 )
 from ..translation import _
 from ..transcription import Transcriber
+from .storage import DownloadSkipped, DownloadStorage, LowSpace, disk_errors
 
 if TYPE_CHECKING:
     from curl_cffi.requests import AsyncSession
@@ -66,6 +67,7 @@ class Downloader:
         params: "Parameter",
         server_mode: bool = False,
     ):
+        self.parameter = params
         self.cleaner = params.CLEANER
         self.client: "AsyncSession" = params.client
         self.client_tiktok: "AsyncSession" = params.client_tiktok
@@ -91,6 +93,7 @@ class Downloader:
         self.proxy_tiktok = params.proxy_tiktok
         self.download: bool = params.download
         self.max_size: int = params.max_size
+        self.server_mode = server_mode
         self.chunk: int = params.chunk
         self.max_retry: int = params.max_retry
         self.recorder: "DownloadRecorder" = params.recorder
@@ -379,6 +382,8 @@ class Downloader:
         **kwargs,
     ):
         transcription_files = []
+        count.completed_files = []
+        queued = tasks
         with progress:
             tasks = [
                 self.request_file(
@@ -391,7 +396,19 @@ class Downloader:
                 )
                 for task in tasks
             ]
-            await gather(*tasks)
+            results = await gather(*tasks)
+        # 同一作品的其他文件下载成功时，不能把未写完的图集或视频标为已下载。
+        primary = tuple(f"【{_(kind)}】" for kind in ("视频", "图集", "实况"))
+        incomplete = {
+            task[4]
+            for task, result in zip(queued, results)
+            if result is False and task[3].startswith(primary)
+        }
+        for show, id_ in count.completed_files:
+            if id_ and id_ not in incomplete:
+                await self.recorder.update_id(id_)
+                self.add_count(show, id_, count)
+        del count.completed_files
         # 所有网络下载完成后再串行转写，不占用下载信号量。
         await self.transcriber.run(transcription_files)
 
@@ -606,8 +623,19 @@ class Downloader:
         """未传入 switch 参数则判断音乐下载开关设置"""
         return all((switch or self.music, url, not self.is_exists(path)))
 
+    async def request_file(self, *args, **kwargs) -> bool | None:
+        # 仅用户确认后才重新发起请求，按已写入缓存的实际长度续传。
+        while True:
+            try:
+                return await self._request_file(*args, **kwargs)
+            except LowSpace as error:
+                if not await self.storage.retry(error):
+                    return False
+            except DownloadSkipped:
+                return False
+
     @Retry.retry
-    async def request_file(
+    async def _request_file(
         self,
         url: str,
         temp: Path,
@@ -649,6 +677,14 @@ class Downloader:
                 if response.status_code == 416:
                     raise CacheError(_("文件缓存异常，尝试重新下载"))
                 response.raise_for_status()
+                if response.status_code != 206:
+                    # 服务器忽略 Range，完整响应必须覆盖旧缓存。
+                    position = 0
+                elif content_range := response.headers.get("Content-Range"):
+                    if not content_range.lower().startswith(f"bytes {position}-"):
+                        response.quit_now.set()
+                        await response.aclose()
+                        raise RequestException(_("服务器返回的续传位置与缓存不符"))
                 length, suffix = self._extract_content(
                     response.headers,
                     suffix,
@@ -685,6 +721,8 @@ class Downloader:
                         return False
                     case _:
                         raise DownloaderError
+            except (LowSpace, DownloadSkipped):
+                raise
             except HTTPError as e:
                 self.log.warning(
                     _("响应码异常: {error_repr}").format(error_repr=repr(e))
@@ -731,30 +769,41 @@ class Downloader:
             completed=position,
         )
         try:
-            buffer = bytearray()
-            async with open(cache, "ab") as f:
-                async for chunk in response.aiter_content(self.chunk):
-                    buffer.extend(chunk)
-                    if len(buffer) >= self.WRITE_BUFFER_SIZE:
-                        await f.write(bytes(buffer))
-                        buffer.clear()
-                    progress.update(task_id, advance=len(chunk))
-                if buffer:
-                    await f.write(bytes(buffer))
-                progress.remove_task(task_id)
+            with disk_errors(cache):
+                self.storage.preflight(cache, actual, content, position)
+                buffer = bytearray()
+                async with open(cache, "ab" if position else "wb", buffering=0) as f:
+                    async for chunk in response.aiter_content(self.chunk):
+                        buffer.extend(chunk)
+                        if len(buffer) >= self.WRITE_BUFFER_SIZE:
+                            await self.storage.write(f, cache, buffer)
+                            buffer = bytearray()
+                        progress.update(task_id, advance=len(chunk))
+                    if buffer:
+                        await self.storage.write(f, cache, buffer)
+        except LowSpace:
+            # curl_cffi 会在后台继续接收数据，等待用户输入前先停止本次传输。
+            response.quit_now.set()
+            await response.aclose()
+            raise
         except RequestException as e:
-            progress.remove_task(task_id)
             self.log.warning(
                 _("{show} 下载中断，错误信息：{error}").format(show=show, error=e)
             )
             # self.delete_file(cache)
             await self.recorder.delete_id(id_)
             return False
-        self.save_file(cache, actual)
+        finally:
+            progress.remove_task(task_id)
+        await self.storage.save(cache, actual)
+        if hasattr(count, "completed_files"):
+            count.completed_files.append((show, id_))
+            id_ = None
         self.log.info(_("{show} 文件下载成功").format(show=show))
         self.log.info(f"文件路径 {actual.resolve()}", False)
-        await self.recorder.update_id(id_)
-        self.add_count(show, id_, count)
+        if id_ is not None:
+            await self.recorder.update_id(id_)
+            self.add_count(show, id_, count)
         if transcription_files is not None and show.startswith(f"【{_('视频')}】"):
             transcription_files.append(actual)
         return True
@@ -876,9 +925,13 @@ class Downloader:
         if temp.is_file():
             temp.unlink()
 
-    @staticmethod
-    def save_file(cache: Path, actual: Path):
-        move(cache.resolve(), actual.resolve())
+    @cached_property
+    def storage(self) -> DownloadStorage:
+        return DownloadStorage(
+            getattr(self, "parameter", None),
+            getattr(self, "server_mode", True),
+            self.log,
+        )
 
     def delete_file(self, path: Path):
         path.unlink()

@@ -462,6 +462,12 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
 <td align="center">无限制</td>
 </tr>
 <tr>
+<td align="center">min_free_space</td>
+<td align="center">int</td>
+<td align="center">缓存盘与下载盘各自保留的可用空间，单位 MiB。例如填 1024 可预留 1 GiB。默认 0 仍会检查写入所需空间。空间不足时，交互终端可清理后按回车重试，输入其他字符则跳过当前文件。服务模式和非交互运行会直接跳过并保留已写入的缓存。续传需要服务器支持 Range。此设置不影响由 FFmpeg 单独执行的直播录制。</td>
+<td align="center">0</td>
+</tr>
+<tr>
 <td align="center">chunk</td>
 <td align="center">int</td>
 <td align="center">每次从服务器接收的数据块大小，单位字节</td>
@@ -610,6 +616,7 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
   "twc_tiktok": "",
   "download": true,
   "max_size": 104857600,
+  "min_free_space": 0,
   "chunk": 10485760,
   "timeout": 5,
   "max_retry": 10,
