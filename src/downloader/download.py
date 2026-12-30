@@ -1,5 +1,8 @@
-from asyncio import Semaphore, gather
+import weakref
+from asyncio import Lock, Semaphore, gather
+from contextlib import nullcontext
 from datetime import datetime
+from hashlib import sha256
 from pathlib import Path
 from shutil import move
 from time import time
@@ -48,6 +51,9 @@ __all__ = ["Downloader"]
 
 
 class Downloader:
+    _music_locks: weakref.WeakValueDictionary[Path, Lock] = (
+        weakref.WeakValueDictionary()
+    )
     semaphore = Semaphore(MAX_WORKERS)
     CONTENT_TYPE_MAP = {
         "image/png": "png",
@@ -323,7 +329,7 @@ class Downloader:
             skipped_live=set(),
         )
         tasks = []
-        music_only = kwargs.pop("music_only", False)
+        music_only = kwargs.get("music_only", False)
         queued_music = set()
         for item in data:
             if music_only:
@@ -357,9 +363,11 @@ class Downloader:
                 "actual_root": actual_root,
             }
             if music_only:
-                if temp_root not in queued_music:
-                    self.download_music_only(tasks, name, url, temp_root, actual_root)
-                    queued_music.add(temp_root)
+                if item["id"] not in queued_music:
+                    self.download_music_only(
+                        tasks, name, str(item["id"]), url, temp_root, actual_root
+                    )
+                    queued_music.add(item["id"])
                 continue
             if (t := item["type"]) == _("图集"):
                 await self.download_image(
@@ -393,26 +401,55 @@ class Downloader:
         if not music_only:
             self.statistics_count(count)
 
-    def download_music_only(
-        self, tasks: list, name: str, url: str, temp_root: Path, actual_root: Path
-    ) -> None:
-        # 音源也可能是 MP4，目标与断点缓存都单独存放。
-        folder = actual_root.parent / "Music"
-        if any((folder / f"{name}.{ext}").exists() for ext in ("mp3", "m4a", "mp4")):
-            return
-        cache = temp_root.parent / "Music"
-        folder.mkdir(exist_ok=True)
-        cache.mkdir(exist_ok=True)
-        self.download_music(
-            tasks,
-            name,
-            "",  # 音源独立于作品下载记录
-            {"download": url},
-            cache / name,
-            folder / name,
-            key="download",
-            switch=True,
+    @staticmethod
+    def _music_exists(actual: Path) -> bool:
+        return any(
+            actual.with_suffix(ext).exists() for ext in (".mp3", ".m4a", ".mp4", ".mov")
         )
+
+    def download_music_only(
+        self,
+        tasks: list,
+        name: str,
+        id_: str,
+        url: str,
+        temp_root: Path,
+        actual_root: Path,
+    ) -> None:
+        # 模板未包含作品 ID 或 ID 已被截断时，保留完整标识以区分同名作品。
+        if "id" not in self.name_format or id_ not in name:
+            key = id_ if id_.isdecimal() else sha256(id_.encode()).hexdigest()[:16]
+            name = f"{beautify_string(name, self.name_length - len(key) - 4)}_{key}"
+        actual = actual_root.parent / "Music" / f"{name}.mp3"
+        if self._music_exists(actual):
+            return
+        actual.parent.mkdir(exist_ok=True)
+        cache = temp_root.parent / "Music"
+        cache.mkdir(exist_ok=True)
+        # 断点只供同一目标和同一音源复用，URL 不直接写入文件名。
+        source = sha256(f"{actual.resolve()}\0{url}".encode()).hexdigest()
+        tasks.append(
+            (
+                url,
+                cache / f"{source}.part",
+                actual,
+                _("【{type}】{name}").format(type=_("音乐"), name=name),
+                "",  # 音源独立于作品下载记录
+                "mp3",
+            )
+        )
+
+    async def _request_task(self, url, temp, actual, *args, music_only=False, **kwargs):
+        # 同一目标的并发批次排队，前一任务完成后再检查实际扩展名。
+        lock = (
+            self._music_locks.setdefault(actual.resolve(), Lock())
+            if music_only
+            else nullcontext()
+        )
+        async with lock:
+            if music_only and self._music_exists(actual):
+                return True
+            return await self.request_file(url, temp, actual, *args, **kwargs)
 
     async def downloader_chart(
         self,
@@ -425,7 +462,7 @@ class Downloader:
         transcription_files = []
         with progress:
             tasks = [
-                self.request_file(
+                self._request_task(
                     *task,
                     count=count,
                     **kwargs,

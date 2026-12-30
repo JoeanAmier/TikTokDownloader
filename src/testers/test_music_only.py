@@ -76,6 +76,7 @@ def work(key="42", kind="视频", url="sound"):
         ("audio/mpeg", "mp3"),
         ("audio/mp4", "m4a"),
         ("video/mp4", "mp4"),
+        ("video/quicktime", "mov"),
         ("application/octet-stream", "mp4"),
     ],
 )
@@ -156,3 +157,104 @@ def test_skip_video_probe_and_restore_regular_download(params):
         "still",
         "clip",
     ]
+
+
+def test_concurrent_music_batches_share_one_download(params):
+    params.music_only = True
+    params.client.request = output("audio/mp4")
+
+    async def run():
+        await asyncio.gather(
+            *(
+                Downloader(params, server_mode=True).run([work()], "detail")
+                for _ in range(2)
+            )
+        )
+
+    asyncio.run(run())
+    params.client.request.assert_awaited_once()
+    assert (
+        params.root / params.folder_name / "Music" / "42.m4a"
+    ).read_bytes() == b"sound"
+
+
+def test_same_name_different_works(params):
+    params.music_only = True
+    params.name_format = ["desc"]
+    params.client.request = output("audio/mpeg")
+    downloader = Downloader(params, server_mode=True)
+    works = [work("1", url="first"), work("2", url="second"), work("1", url="first")]
+    asyncio.run(downloader.run(works, "detail"))
+    asyncio.run(downloader.run(works[1:], "detail"))
+    folder = params.root / params.folder_name / "Music"
+    assert {p.name: p.read_bytes() for p in folder.iterdir()} == {
+        "demo_1.mp3": b"first",
+        "demo_2.mp3": b"second",
+    }
+    assert params.client.request.await_count == 2
+
+
+def test_ensure_untruncated_id_in_music_name(params):
+    params.music_only = True
+    params.name_format = ["desc", "id"]
+    params.name_length = 32
+    params.client.request = output("audio/mpeg")
+    downloader = Downloader(params, server_mode=True)
+    ids = ["1234567890123456789", "2234567890123456789"]
+    items = [dict(work(key, url=key), desc="x" * 32) for key in ids]
+    asyncio.run(downloader.run(items, "detail"))
+    files = list((params.root / params.folder_name / "Music").iterdir())
+    assert len(files) == 2
+    for path in files:
+        assert path.stem.endswith(path.read_text())
+        assert len(path.stem) <= params.name_length
+
+
+@pytest.mark.parametrize(
+    "source, status, offset, expected",
+    [
+        ("changed", 200, 0, b"new"),
+        ("same", 206, 3, b"oldnew"),
+    ],
+)
+def test_resume_music_only_for_matching_source(
+    params, source, status, offset, expected
+):
+    params.music_only = True
+    downloader = Downloader(params, server_mode=True)
+    downloader.WRITE_BUFFER_SIZE = 1
+
+    async def interrupted(size):
+        yield b"old"
+        raise RequestException("offline")
+
+    async def success(size):
+        yield b"new"
+
+    params.client.request = AsyncMock(
+        side_effect=[
+            Mock(
+                status_code=200,
+                headers={"Content-Length": "6"},
+                aiter_content=interrupted,
+                quit_now=asyncio.Event(),
+                aclose=AsyncMock(),
+            ),
+            Mock(
+                status_code=status,
+                headers={"Content-Length": "3", "Content-Range": "bytes 3-5/6"},
+                aiter_content=success,
+                quit_now=asyncio.Event(),
+                aclose=AsyncMock(),
+            ),
+        ]
+    )
+    asyncio.run(downloader.run([work(url="same")], "detail"))
+    asyncio.run(downloader.run([work(url=source)], "detail"))
+    assert (
+        params.client.request.await_args.kwargs["headers"]["Range"]
+        == f"bytes={offset}-"
+    )
+    assert (
+        params.root / params.folder_name / "Music" / "42.mp3"
+    ).read_bytes() == expected

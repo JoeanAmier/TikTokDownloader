@@ -398,7 +398,7 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
 <tr>
 <td align="center">music_only</td>
 <td align="center">bool</td>
-<td align="center">只下载作品提供的独立音源（<code>music_url</code>），保存到作品目录下的 <code>Music</code> 文件夹。开启后无需同时开启 <code>music</code>，跳过视频、图集、实况及封面。音源可能是原声或配乐，未必包含视频中的全部声音。没有独立地址则跳过，不下载视频提取音轨。</td>
+<td align="center">只下载作品提供的独立音源（<code>music_url</code>），保存到作品目录下的 <code>Music</code> 文件夹。文件名中缺少完整作品 ID 时会在末尾补上 ID，以区分同名作品。开启后无需同时开启 <code>music</code>，跳过视频、图集、实况及封面。音源可能是原声或配乐，未必包含视频中的全部声音。没有独立地址则跳过，不下载视频提取音轨。</td>
 <td align="center">false</td>
 </tr>
 <tr>
