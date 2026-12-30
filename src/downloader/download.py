@@ -66,6 +66,7 @@ class Downloader:
         params: "Parameter",
         server_mode: bool = False,
     ):
+        self.parameter = params
         self.cleaner = params.CLEANER
         self.client: "AsyncSession" = params.client
         self.client_tiktok: "AsyncSession" = params.client_tiktok
@@ -319,6 +320,7 @@ class Downloader:
             downloaded_live=set(),
             skipped_live=set(),
         )
+        queued_stills: set[Path] = set()
         tasks = []
         for item in data:
             item["desc"] = beautify_string(
@@ -358,6 +360,8 @@ class Downloader:
                     **params,
                     skipped=count.skipped_live,
                 )
+                if item.get("live_photo_covers") and self.parameter.live_photo_cover:
+                    self.download_live_photo_covers(queued_stills, **params)
             else:
                 raise DownloaderError
             self.download_music(
@@ -441,6 +445,8 @@ class Downloader:
             item["downloads"],
             start=1,
         ):
+            if not img:
+                continue
             if await self.is_downloaded(id_):
                 skipped.add(id_)
                 self.log.info(
@@ -466,6 +472,41 @@ class Downloader:
                     f"【{type_}】{name}_{index}",
                     id_,
                     suffix,
+                )
+            )
+
+    def download_live_photo_covers(
+        self,
+        queued: set[Path],
+        tasks: list,
+        name: str,
+        item: dict,
+        temp_root: Path,
+        actual_root: Path,
+        **kwargs,
+    ) -> None:
+        pairs = zip(item["downloads"], item["live_photo_covers"])
+        for index, (video, url) in enumerate(pairs, start=1):
+            if not url or url == video:
+                continue
+            stem = f"{name}_{index}_still"
+            cache = temp_root.with_name(f"{stem}.jpeg")
+            if cache in queued or any(
+                self.is_exists(actual_root.with_name(f"{stem}.{suffix}"))
+                for mime, suffix in self.CONTENT_TYPE_MAP.items()
+                if mime.startswith("image/")
+            ):
+                continue
+            # 同批重复链接不能并发追加到同一份断点缓存。
+            queued.add(cache)
+            tasks.append(
+                (
+                    url,
+                    cache,
+                    actual_root.with_name(f"{stem}.jpeg"),
+                    f"【封面】{stem}",
+                    "",  # DownloadRecorder 忽略空 ID，补下静态图不影响作品记录。
+                    "jpeg",
                 )
             )
 

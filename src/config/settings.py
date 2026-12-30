@@ -76,6 +76,7 @@ class Settings:
         "cookie_tiktok": "",
         "dynamic_cover": False,
         "static_cover": False,
+        "live_photo_cover": False,
         "proxy": "",
         "proxy_tiktok": "",
         "twc_tiktok": "",
