@@ -106,9 +106,9 @@ class DetailTikTokExtractor:
             self.__clean_description(Extractor.safe_extract(data, "title"))
             or item["id"]
         )
-        item["create_time"] = self.__format_date(
-            Extractor.safe_extract(data, "create_time")
-        )
+        item["title"] = Extractor.work_title(data)
+        item["create_timestamp"] = Extractor.safe_extract(data, "create_time")
+        item["create_time"] = self.__format_date(item["create_timestamp"])
         item["type"] = _("视频")
         item["downloads"] = Extractor.safe_extract(data, "hdplay")
         item["dynamic_cover"] = Extractor.safe_extract(data, "ai_dynamic_cover")

@@ -834,12 +834,24 @@ class Downloader:
         folder.mkdir(exist_ok=True)
         return folder
 
+    @staticmethod
+    def _name_field(data: dict, key: str) -> str:
+        if key == "resolution":
+            width, height = data.get("width"), data.get("height")
+            if all(str(n).isdecimal() and int(n) > 0 for n in (width, height)):
+                return f"{width}x{height}"
+            return ""
+        if key == "unique_id":
+            return str(data.get(key) or data.get("uid") or "")
+        return str(data.get(key) or "")
+
     def generate_detail_name(self, data: dict) -> str:
-        """生成作品文件名称"""
+        """生成作品文件名称。某一项缺失时跳过该项，全部缺失时沿用作品 ID。"""
+        fields = (self._name_field(data, key) for key in self.name_format)
         return beautify_string(
             self.cleaner.filter_name(
-                self.split.join(data[i] for i in self.name_format),
-                data["id"],
+                self.split.join(value for value in fields if value),
+                str(data["id"]),
             ),
             length=self.name_length,
         )

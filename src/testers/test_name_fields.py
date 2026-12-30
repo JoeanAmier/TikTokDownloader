@@ -1,0 +1,116 @@
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+from src.config.parameter import Parameter
+from src.downloader import Downloader
+from src.extract.extractor import Extractor
+from src.tools import Cleaner
+
+
+def configured(keys, split="_"):
+    params = Parameter.__new__(Parameter)
+    params.logger = Mock()
+    d = Downloader.__new__(Downloader)
+    d.name_format = params._Parameter__check_name_format(keys)
+    d.split = params._Parameter__check_split(split)
+    d.cleaner = Cleaner()
+    d.name_length = 128
+    return d
+
+
+def test_number_and_handle_fields():
+    d = configured("unique_id create_timestamp title resolution")
+    data = dict(
+        id="123",
+        uid="19",
+        unique_id="xiaolin",
+        title="山间日落",
+        create_timestamp=1700000000,
+        width=1080,
+        height=1920,
+    )
+    assert d.generate_detail_name(data) == "xiaolin_1700000000_山间日落_1080x1920"
+    assert d.generate_detail_name(dict(id="123", uid="19", height=-1, width=-1)) == "19"
+    assert d.generate_detail_name(dict(id=123)) == "123"
+    assert (
+        d.generate_detail_name(dict(id="123", title="周末", width=None, height="0"))
+        == "周末"
+    )
+
+
+def test_legacy_name_hash_separator_and_unknown_keys():
+    d = configured("create_time create_timestamp", "#")
+    assert (
+        d.generate_detail_name(
+            dict(id="9", create_time="20231212", create_timestamp=1702339200)
+        )
+        == "20231212#1702339200"
+    )
+    assert configured("typo").name_format == ["create_time", "type", "nickname", "desc"]
+    assert (
+        configured("nickname desc").generate_detail_name(
+            dict(id="9", nickname="甲", desc="旅行 #风景")
+        )
+        == "甲_旅行 #风景"
+    )
+
+
+def test_title_does_not_replace_description():
+    e = Extractor.__new__(Extractor)
+    e.cleaner = Cleaner()
+    e.date_format = "%Y%m%d"
+    e._Extractor__classifying_detail = AsyncMock()
+    e._Extractor__classifying_detail_tiktok = Mock()
+    first, second = {}, {}
+    data = SimpleNamespace(
+        aweme_id="123", create_time=1700000000, item_title="来自标题", desc="描述 #话题"
+    )
+    asyncio.run(e._Extractor__extract_detail_info(first, data))
+    assert first["title"] == "来自标题"
+    assert first["desc"] == "描述 #话题"
+    e._Extractor__extract_detail_info_tiktok(
+        second,
+        SimpleNamespace(id="321", createTime=1700000000, desc="C# 入门 #编程\n第二行"),
+    )
+    assert second["title"] == "C# 入门"
+    assert second["create_timestamp"] == first["create_timestamp"] == 1700000000
+    assert e.work_title(SimpleNamespace(desc="标题\n正文")) == "标题"
+    assert e.work_title(SimpleNamespace(desc="#只有话题")) == ""
+    assert (
+        e.work_title(SimpleNamespace(imagePost=SimpleNamespace(title="图集"))) == "图集"
+    )
+
+
+def test_extracted_fields_reach_filename_without_modifying_data():
+    e = Extractor(
+        SimpleNamespace(
+            logger=Mock(),
+            date_format="%Y%m%d",
+            CLEANER=Cleaner(),
+            download=False,
+            original_quality=False,
+            client=None,
+            max_retry=0,
+        )
+    )
+    record = SimpleNamespace(field_keys=["id", "desc"], save=AsyncMock())
+    addr = dict(
+        width=1080,
+        height=1920,
+        data_size=200,
+        url_list=["https://example.invalid/v"] * 5,
+    )
+    data = dict(
+        aweme_id="123",
+        item_title="标题",
+        desc="正文 #话题",
+        create_time=1700000000,
+        author=dict(uid="22", unique_id="xiaolin", nickname="昵称"),
+        video=dict(bit_rate=[dict(FPS=25, bit_rate=1234, play_addr=addr)]),
+    )
+    (item,) = asyncio.run(e.run([data], record))
+    d = configured("unique_id create_timestamp title resolution")
+    assert d.generate_detail_name(item) == "xiaolin_1700000000_标题_1080x1920"
+    record.save.assert_awaited_once_with(["123", "正文 #话题"])
+    assert item["desc"] == "正文 #话题"
