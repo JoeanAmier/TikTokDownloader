@@ -1,5 +1,6 @@
 import asyncio
 import errno
+import os
 import shutil
 import sys
 from copy import deepcopy
@@ -305,3 +306,223 @@ def test_parallel_writers_recheck_space_and_leave_work_unrecorded(context, monke
     assert not c.count.downloaded_live
     c.params.recorder.update_id.assert_not_awaited()
     assert c.d.client.request.await_count == 2
+
+
+@pytest.mark.parametrize("same_cache", [False, True])
+def test_overlapping_requests_are_serialized_by_path(context, same_cache):
+    c = context
+    started = asyncio.Event()
+    release = asyncio.Event()
+    active = maximum = 0
+
+    async def request(*args, **kwargs):
+        nonlocal active, maximum
+        active += 1
+        maximum = max(active, maximum)
+        started.set()
+
+        async def chunks(_size):
+            nonlocal active
+            await release.wait()
+            active -= 1
+            yield b"abc"
+
+        reply = response(b"abc")
+        reply.aiter_content = chunks
+        return reply
+
+    c.d.client.request.side_effect = request
+    shared = task(c)
+    other = list(shared)
+    other[2 if same_cache else 1] = (
+        c.actual.with_name("other.mp4") if same_cache else c.cache.with_name("other")
+    )
+
+    async def run():
+        def start(d, item):
+            return asyncio.create_task(
+                d.request_file(*item, count=c.count, progress=c.progress)
+            )
+
+        first = start(c.d, shared)
+        await asyncio.wait_for(started.wait(), 2)
+        second = start(Downloader(c.params, server_mode=True), other)
+        await asyncio.sleep(0)
+        release.set()
+        return await asyncio.gather(first, second)
+
+    assert all(asyncio.run(run()))
+    assert maximum == 1
+    assert c.actual.read_bytes() == other[2].read_bytes() == b"abc"
+
+
+@pytest.mark.parametrize(
+    "span", [None, "", "bytes 2-3/8", "bytes 2-4/5", "bytes 2-1/4"]
+)
+def test_rejects_invalid_partial_response_headers(context, span):
+    c = context
+    c.d.max_retry = 0
+    c.cache.write_bytes(b"ab")
+    reply = response(b"cd", offset=2)
+    if span is None:
+        del reply.headers["Content-Range"]
+    else:
+        reply.headers["Content-Range"] = span
+    c.d.client.request.return_value = reply
+    assert not download(c)
+    assert c.cache.read_bytes() == b"ab" and not c.actual.exists()
+    c.params.recorder.update_id.assert_not_awaited()
+    assert reply.quit_now.is_set()
+
+
+@pytest.mark.parametrize("payload", [b"", b"c", b"cdef"])
+def test_partial_response_must_deliver_exact_range(context, payload):
+    c = context
+    c.d.max_retry = 0
+    c.cache.write_bytes(b"ab")
+    reply = response(payload, offset=2)
+    reply.headers.update({"Content-Range": "bytes 2-4/5", "Content-Length": "3"})
+    c.d.client.request.return_value = reply
+    assert not download(c)
+    assert not c.actual.exists() and not c.files
+    c.params.recorder.update_id.assert_not_awaited()
+
+
+def test_empty_unknown_size_is_not_success(context):
+    c = context
+    c.d.max_retry = 0
+    c.d.client.request.return_value = response(unknown=True)
+    assert not download(c, unknown_size=True)
+    assert not c.actual.exists()
+    c.params.recorder.update_id.assert_not_awaited()
+
+
+def test_cancelled_batch_records_only_complete_works(context):
+    c = context
+    c.count.downloaded_live = set()
+    first = task(c)
+    group = [list(task(c, name, "实况")) for name in ("one", "two")]
+    for item in group:
+        item[4] = "incomplete"
+    waiting = asyncio.Event()
+
+    async def request(method, url, **kwargs):
+        if url.endswith("two"):
+            waiting.set()
+            await asyncio.Event().wait()
+        return response(b"abc")
+
+    c.d.client.request.side_effect = request
+
+    async def run():
+        batch = asyncio.create_task(
+            c.d.downloader_chart(
+                [first, *group], c.count, c.progress, semaphore=asyncio.Semaphore(3)
+            )
+        )
+        await waiting.wait()
+        while not (first[2].exists() and group[0][2].exists()):
+            await asyncio.sleep(0.001)
+        batch.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await batch
+
+    asyncio.run(asyncio.wait_for(run(), 3))
+    c.d.recorder.update_id.assert_awaited_once_with("123")
+    assert c.count.downloaded_video == {"123"} and not c.count.downloaded_live
+
+
+def unsatisfied(size):
+    reply = response()
+    reply.status_code = 416
+    reply.headers = {"Content-Range": f"bytes */{size}"}
+    return reply
+
+
+@pytest.mark.parametrize("payload", [b"", b"abc"])
+def test_416_and_length_alone_are_not_a_completion_marker(context, payload):
+    c = context
+    c.cache.write_bytes(payload)
+    c.d.client.request.return_value = unsatisfied(len(payload))
+    assert not download(c)
+    assert c.cache.read_bytes() == payload and not c.actual.exists()
+    c.d.client.request.assert_awaited_once()
+    c.d.recorder.update_id.assert_not_awaited()
+
+
+@pytest.mark.parametrize("changed", [None, "source", "file", "size"])
+def test_recover_verified_cache_after_skipping_final_copy(
+    context, monkeypatch, changed
+):
+    c = context
+    c.d = Downloader(c.params)
+    monkeypatch.setattr("src.downloader.storage.same_disk", lambda *_: False)
+    reply = response(b"abc")
+    reply.headers["Content-Type"] = "video/quicktime"
+    c.d.client.request.return_value = reply
+
+    def usage(path):
+        full = (
+            path == c.actual.parent and c.cache.exists() and c.cache.stat().st_size == 3
+        )
+        return SimpleNamespace(free=0 if full else 100)
+
+    monkeypatch.setattr(shutil, "disk_usage", usage)
+    assert download(c) is False
+    c.params.console.input.assert_called_once()
+    c.d.client.request.assert_awaited_once()
+    assert c.cache.read_bytes() == b"abc"
+    target = c.actual.with_suffix(".mov")
+    assert not target.exists()
+    c.d = Downloader(c.params, server_mode=True)
+    c.d.client.request.return_value = unsatisfied(4 if changed == "size" else 3)
+    monkeypatch.setattr(shutil, "disk_usage", lambda _: SimpleNamespace(free=100))
+    item = list(task(c))
+    if changed == "source":
+        item[0] += "?other"
+    elif changed == "file":
+        c.cache.write_bytes(b"xyz")
+        os.utime(c.cache, (1_600_000_000, 1_600_000_000))
+    result = asyncio.run(
+        c.d.request_file(
+            *item, count=c.count, progress=c.progress, transcription_files=c.files
+        )
+    )
+    assert c.d.client.request.await_count == 2
+    if changed:
+        assert not result and c.cache.is_file() and not target.exists()
+        c.d.recorder.update_id.assert_not_awaited()
+    else:
+        assert result and target.read_bytes() == b"abc" and not c.cache.exists()
+        assert c.files == [target]
+        c.d.recorder.update_id.assert_awaited_once_with("123")
+
+
+def test_explicit_skip_on_save_does_not_retry_get(context, monkeypatch):
+    c = context
+    c.d = Downloader(c.params)
+    c.params.console.input.return_value = "skip"
+    monkeypatch.setattr(
+        c.d.storage, "_move", AsyncMock(side_effect=OSError(errno.ENOSPC, "full"))
+    )
+    assert download(c) is False
+    assert c.cache.read_bytes() == b"abc" and not c.actual.exists()
+    c.params.console.input.assert_called_once()
+    c.d.client.request.assert_awaited_once()
+    c.d.recorder.update_id.assert_not_awaited()
+
+
+def test_filesystem_quota_is_not_a_network_retry(context, monkeypatch):
+    c = context
+    monkeypatch.setattr(errno, "EDQUOT", getattr(errno, "EDQUOT", 122), raising=False)
+    write = AsyncFileIO.write
+
+    async def fail_quota(stream, data):
+        await write(stream, data[:1])
+        raise OSError(errno.EDQUOT, "quota exhausted")
+
+    monkeypatch.setattr(AsyncFileIO, "write", fail_quota)
+    assert not download(c)
+    assert c.cache.read_bytes() == b"a" and not c.actual.exists()
+    c.d.client.request.assert_awaited_once()
+    c.d.recorder.update_id.assert_not_awaited()

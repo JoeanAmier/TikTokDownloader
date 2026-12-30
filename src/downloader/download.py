@@ -2,6 +2,7 @@ from asyncio import Semaphore, gather
 from datetime import datetime
 from pathlib import Path
 from functools import cached_property
+from re import fullmatch
 from time import time
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Callable, Union
@@ -25,7 +26,6 @@ from ..custom import (
     PROGRESS,
 )
 from ..tools import (
-    CacheError,
     DownloaderError,
     FakeProgress,
     Retry,
@@ -34,7 +34,13 @@ from ..tools import (
 )
 from ..translation import _
 from ..transcription import Transcriber
-from .storage import DownloadSkipped, DownloadStorage, LowSpace, disk_errors
+from .storage import (
+    DownloadSkipped,
+    DownloadStorage,
+    LowSpace,
+    disk_errors,
+    download_lock,
+)
 
 if TYPE_CHECKING:
     from curl_cffi.requests import AsyncSession
@@ -383,7 +389,8 @@ class Downloader:
     ):
         transcription_files = []
         count.completed_files = []
-        queued = tasks
+        primary = tuple(f"【{_(kind)}】" for kind in ("视频", "图集", "实况"))
+        pending = {(task[3], task[4]) for task in tasks if task[3].startswith(primary)}
         with progress:
             tasks = [
                 self.request_file(
@@ -396,19 +403,17 @@ class Downloader:
                 )
                 for task in tasks
             ]
-            results = await gather(*tasks)
-        # 同一作品的其他文件下载成功时，不能把未写完的图集或视频标为已下载。
-        primary = tuple(f"【{_(kind)}】" for kind in ("视频", "图集", "实况"))
-        incomplete = {
-            task[4]
-            for task, result in zip(queued, results)
-            if result is False and task[3].startswith(primary)
-        }
-        for show, id_ in count.completed_files:
-            if id_ and id_ not in incomplete:
-                await self.recorder.update_id(id_)
-                self.add_count(show, id_, count)
-        del count.completed_files
+            try:
+                await gather(*tasks)
+            finally:
+                # 批次取消时也登记已完成的作品；主文件仍未齐全的作品留待下次。
+                pending.difference_update(count.completed_files)
+                incomplete = {id_ for _, id_ in pending}
+                for show, id_ in count.completed_files:
+                    if id_ and id_ not in incomplete:
+                        await self.recorder.update_id(id_)
+                        self.add_count(show, id_, count)
+                del count.completed_files
         # 所有网络下载完成后再串行转写，不占用下载信号量。
         await self.transcriber.run(transcription_files)
 
@@ -623,16 +628,64 @@ class Downloader:
         """未传入 switch 参数则判断音乐下载开关设置"""
         return all((switch or self.music, url, not self.is_exists(path)))
 
-    async def request_file(self, *args, **kwargs) -> bool | None:
-        # 仅用户确认后才重新发起请求，按已写入缓存的实际长度续传。
-        while True:
-            try:
-                return await self._request_file(*args, **kwargs)
-            except LowSpace as error:
-                if not await self.storage.retry(error):
+    async def request_file(self, url, temp, actual, *args, **kwargs) -> bool | None:
+        async with download_lock(temp, actual):
+            while True:
+                try:
+                    return await self._request_file(url, temp, actual, *args, **kwargs)
+                except LowSpace as error:
+                    if not await self.storage.retry(error):
+                        return False
+                except DownloadSkipped:
                     return False
-            except DownloadSkipped:
-                return False
+
+    @staticmethod
+    async def _stop_stream(response: Response) -> None:
+        response.quit_now.set()
+        await response.aclose()
+
+    async def _response_info(
+        self, url: str, cache: Path, position: int, response: Response, suffix: str
+    ) -> tuple[int, str, int]:
+        if response.status_code == 416:
+            await self._stop_stream(response)
+            # 大小相同不足以证明缓存完整，必须是上次验证后未能保存的文件。
+            span = (response.headers.get("Content-Range") or "").strip().lower()
+            if (
+                position
+                and span == f"bytes */{position}"
+                and (saved := self.storage.completed_suffix(cache, url))
+            ):
+                return 0, saved, position
+            self.log.warning(
+                _("无法确认缓存完整，已保留 {path}，请检查后重试").format(path=cache)
+            )
+            raise DownloadSkipped
+
+        response.raise_for_status()
+        if response.status_code != 206:
+            # 服务器忽略 Range，完整响应必须覆盖旧缓存。
+            length, suffix = self._extract_content(response.headers, suffix)
+            return length, suffix, 0
+
+        span = fullmatch(
+            r"bytes (\d+)-(\d+)/(\d+|\*)",
+            (response.headers.get("Content-Range") or "").strip().lower(),
+        )
+        if span:
+            start, end = int(span[1]), int(span[2])
+            size = end - start + 1
+            declared = response.headers.get("Content-Length")
+            if (
+                start == position
+                and size > 0
+                and (span[3] == "*" or int(span[3]) == end + 1)
+                and (declared is None or str(size) == str(declared))
+            ):
+                suffix = self._extract_content(response.headers, suffix)[1]
+                return size, suffix, position
+        await self._stop_stream(response)
+        raise RequestException(_("服务器返回的续传范围与缓存不符"))
 
     @Retry.retry
     async def _request_file(
@@ -674,19 +727,11 @@ class Downloader:
                     headers=headers,
                     stream=True,
                 )
-                if response.status_code == 416:
-                    raise CacheError(_("文件缓存异常，尝试重新下载"))
-                response.raise_for_status()
-                if response.status_code != 206:
-                    # 服务器忽略 Range，完整响应必须覆盖旧缓存。
-                    position = 0
-                elif content_range := response.headers.get("Content-Range"):
-                    if not content_range.lower().startswith(f"bytes {position}-"):
-                        response.quit_now.set()
-                        await response.aclose()
-                        raise RequestException(_("服务器返回的续传位置与缓存不符"))
-                length, suffix = self._extract_content(
-                    response.headers,
+                length, suffix, position = await self._response_info(
+                    url,
+                    temp,
+                    position,
+                    response,
                     suffix,
                 )
                 length += position
@@ -721,7 +766,11 @@ class Downloader:
                         return False
                     case _:
                         raise DownloaderError
-            except (LowSpace, DownloadSkipped):
+            except DownloadSkipped as skipped:
+                if skipped.target is not None and length:
+                    self.storage.remember(temp, url, skipped.target.suffix[1:])
+                raise
+            except LowSpace:
                 raise
             except HTTPError as e:
                 self.log.warning(
@@ -735,10 +784,6 @@ class Downloader:
                 return False
             except RequestException as e:
                 self.log.warning(_("网络异常: {error_repr}").format(error_repr=repr(e)))
-                return False
-            except CacheError as e:
-                self.delete(temp)
-                self.log.error(str(e))
                 return False
             except Exception as e:
                 self.log.error(
@@ -769,22 +814,32 @@ class Downloader:
             completed=position,
         )
         try:
-            with disk_errors(cache):
-                self.storage.preflight(cache, actual, content, position)
-                buffer = bytearray()
-                async with open(cache, "ab" if position else "wb", buffering=0) as f:
-                    async for chunk in response.aiter_content(self.chunk):
-                        buffer.extend(chunk)
-                        if len(buffer) >= self.WRITE_BUFFER_SIZE:
+            if response.status_code != 416:
+                with disk_errors(cache):
+                    self.storage.preflight(cache, actual, content, position)
+                    received = 0
+                    expected = content - position
+                    buffer = bytearray()
+                    async with open(
+                        cache, "ab" if position else "wb", buffering=0
+                    ) as f:
+                        async for chunk in response.aiter_content(self.chunk):
+                            received += len(chunk)
+                            if expected and received > expected:
+                                await self._stop_stream(response)
+                                raise RequestException(_("响应数据超出声明长度"))
+                            buffer.extend(chunk)
+                            if len(buffer) >= self.WRITE_BUFFER_SIZE:
+                                await self.storage.write(f, cache, buffer)
+                                buffer = bytearray()
+                            progress.update(task_id, advance=len(chunk))
+                        if not received or (expected and received != expected):
+                            raise RequestException(_("响应为空或下载不完整"))
+                        if buffer:
                             await self.storage.write(f, cache, buffer)
-                            buffer = bytearray()
-                        progress.update(task_id, advance=len(chunk))
-                    if buffer:
-                        await self.storage.write(f, cache, buffer)
         except LowSpace:
             # curl_cffi 会在后台继续接收数据，等待用户输入前先停止本次传输。
-            response.quit_now.set()
-            await response.aclose()
+            await self._stop_stream(response)
             raise
         except RequestException as e:
             self.log.warning(
