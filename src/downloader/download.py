@@ -66,6 +66,7 @@ class Downloader:
         params: "Parameter",
         server_mode: bool = False,
     ):
+        self.parameter = params
         self.cleaner = params.CLEANER
         self.client: "AsyncSession" = params.client
         self.client_tiktok: "AsyncSession" = params.client_tiktok
@@ -216,6 +217,7 @@ class Downloader:
             data,
             root,
             tiktok=tiktok,
+            music_only=self.parameter.music_only,
         )
 
     async def run_general(
@@ -229,6 +231,7 @@ class Downloader:
             data,
             root,
             tiktok=tiktok,
+            music_only=self.parameter.music_only,
         )
 
     async def run_music(
@@ -320,7 +323,21 @@ class Downloader:
             skipped_live=set(),
         )
         tasks = []
+        music_only = kwargs.pop("music_only", False)
+        queued_music = set()
         for item in data:
+            if music_only:
+                url = item.get("music_url")
+                media = item.get("downloads")
+                if (
+                    not url
+                    or url == media
+                    or (isinstance(media, list) and url in media)
+                ):
+                    self.log.warning(
+                        _("作品 {id} 没有独立音源，跳过下载").format(id=item["id"])
+                    )
+                    continue
             item["desc"] = beautify_string(
                 item["desc"],
                 self.desc_length,
@@ -339,6 +356,11 @@ class Downloader:
                 "temp_root": temp_root,
                 "actual_root": actual_root,
             }
+            if music_only:
+                if temp_root not in queued_music:
+                    self.download_music_only(tasks, name, url, temp_root, actual_root)
+                    queued_music.add(temp_root)
+                continue
             if (t := item["type"]) == _("图集"):
                 await self.download_image(
                     **params,
@@ -368,7 +390,29 @@ class Downloader:
         await self.downloader_chart(
             tasks, count, self.general_progress_object(), **kwargs
         )
-        self.statistics_count(count)
+        if not music_only:
+            self.statistics_count(count)
+
+    def download_music_only(
+        self, tasks: list, name: str, url: str, temp_root: Path, actual_root: Path
+    ) -> None:
+        # 音源也可能是 MP4，目标与断点缓存都单独存放。
+        folder = actual_root.parent / "Music"
+        if any((folder / f"{name}.{ext}").exists() for ext in ("mp3", "m4a", "mp4")):
+            return
+        cache = temp_root.parent / "Music"
+        folder.mkdir(exist_ok=True)
+        cache.mkdir(exist_ok=True)
+        self.download_music(
+            tasks,
+            name,
+            "",  # 音源独立于作品下载记录
+            {"download": url},
+            cache / name,
+            folder / name,
+            key="download",
+            switch=True,
+        )
 
     async def downloader_chart(
         self,

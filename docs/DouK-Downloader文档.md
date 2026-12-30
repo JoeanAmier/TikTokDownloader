@@ -396,6 +396,12 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
 <td align="center">false</td>
 </tr>
 <tr>
+<td align="center">music_only</td>
+<td align="center">bool</td>
+<td align="center">只下载作品提供的独立音源（<code>music_url</code>），保存到作品目录下的 <code>Music</code> 文件夹。开启后无需同时开启 <code>music</code>，跳过视频、图集、实况及封面。音源可能是原声或配乐，未必包含视频中的全部声音。没有独立地址则跳过，不下载视频提取音轨。</td>
+<td align="center">false</td>
+</tr>
+<tr>
 <td align="center">truncate</td>
 <td align="center">int</td>
 <td align="center">文件下载进度条中描述字符串的最大长度，该参数用于调整显示效果</td>
@@ -595,6 +601,7 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
   "split": " ",
   "folder_mode": false,
   "music": false,
+  "music_only": false,
   "truncate": 32,
   "storage_format": "xlsx",
   "cookie": {
