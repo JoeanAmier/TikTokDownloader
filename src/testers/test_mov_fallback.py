@@ -31,6 +31,10 @@ def test_mov_fallback(tmp_path, payload, content_type, position, expected):
 
     response = Mock(status_code=206 if position else 200, aiter_content=chunks)
     response.headers = {"Content-Length": str(len(payload) - position)}
+    if position:
+        response.headers["Content-Range"] = (
+            f"bytes {position}-{len(payload) - 1}/{len(payload)}"
+        )
     if content_type:
         response.headers["Content-Type"] = content_type
     downloader = Downloader.__new__(Downloader)
