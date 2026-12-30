@@ -1,5 +1,6 @@
 import asyncio
 from copy import deepcopy
+from csv import reader
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -31,6 +32,7 @@ def app(tmp_path, monkeypatch):
     config = deepcopy(Settings.default)
     config.update(
         name_format="desc",
+        storage_format="csv",
         browser_info={},
         browser_info_tiktok={},
         max_retry=0,
@@ -136,7 +138,13 @@ def test_same_name_distinct_roots_and_default(app, tmp_path):
         (default, "104"),
     ]:
         assert (folder(root, uid) / "demo.mp4").read_bytes() == uid.encode()
-        assert (root / "Data").is_dir()
+        metadata = root / "Data" / f"{folder(root, uid).name}.csv"
+        with metadata.open(encoding="utf-8-sig", newline="") as stream:
+            header, row = reader(stream)
+        assert len(header) == len(row)
+        assert uid in row and "demo" in row
+        if root != default:
+            assert not (default / "Data" / metadata.name).exists()
     assert not folder(default, "101").exists()
     assert old.read_bytes() == b"keep"
     assert not (parent / "disabled").exists()
