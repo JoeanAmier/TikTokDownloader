@@ -109,6 +109,19 @@ class Database:
         )
         await self.database.commit()
 
+    async def import_download_data(self, ids: list[str]) -> int:
+        try:
+            async with self.database.executemany(
+                "INSERT OR IGNORE INTO download_data (ID) VALUES (?);",
+                ((id_,) for id_ in ids),
+            ) as cursor:
+                count = cursor.rowcount
+            await self.database.commit()
+            return count
+        except BaseException:
+            await self.database.rollback()
+            raise
+
     async def delete_download_data(self, ids: list | tuple | str):
         if not ids:
             return
