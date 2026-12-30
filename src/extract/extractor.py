@@ -76,6 +76,7 @@ class Extractor:
     }
 
     def __init__(self, params: "Parameter"):
+        self.parameter = params
         self.log: "BaseLogger" = params.logger
         self.date_format: str = params.date_format
         self.cleaner = params.CLEANER
@@ -576,7 +577,13 @@ class Extractor:
                 bit_rate[0],
                 f"play_addr.url_list[{VIDEO_INDEX}]",
             )
-        if use_original_quality and self.download and self.original_quality:
+        # 仅下载图集或实况时，无须为视频额外请求最高画质文件大小。
+        if (
+            use_original_quality
+            and self.download
+            and self.original_quality
+            and self.parameter.download_scope in ("all", "video")
+        ):
             uri = self.safe_extract(data, "video.play_addr.uri")
             if uri:
                 original_url = self.generate_original_quality_url(uri)

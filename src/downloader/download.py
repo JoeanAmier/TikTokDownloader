@@ -66,6 +66,7 @@ class Downloader:
         params: "Parameter",
         server_mode: bool = False,
     ):
+        self.parameter = params
         self.cleaner = params.CLEANER
         self.client: "AsyncSession" = params.client
         self.client_tiktok: "AsyncSession" = params.client_tiktok
@@ -173,6 +174,15 @@ class Downloader:
     ) -> None:
         if not self.download or not data:
             return
+        if type_ in ("detail", "batch") and self.parameter.download_scope != "all":
+            selected = {
+                "video": _("视频"),
+                "gallery": _("图集"),
+                "live_photo": _("实况"),
+            }[self.parameter.download_scope]
+            data = [item for item in data if item["type"] == selected]
+            if not data:
+                return
         self.log.info(_("开始下载作品文件"))
         match type_:
             case "batch":

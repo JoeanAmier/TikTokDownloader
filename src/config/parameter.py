@@ -179,6 +179,7 @@ class Parameter:
         self.static_cover = self.check_bool_false(static_cover)
         self.twc_tiktok = self.check_str(twc_tiktok)
         self.download = self.check_bool_true(download)
+        self.__set_download_scope(kwargs.get("download_scope", "all"))
         self.transcribe = self.check_bool_false(transcribe)
         self.transcription_model = self.check_str(transcription_model) or "small"
         self.transcription_language = self.check_str(transcription_language)
@@ -262,6 +263,7 @@ class Parameter:
             "static_cover": self.check_bool_false,
             "twc_tiktok": self.check_str,
             "download": self.check_bool_true,
+            "download_scope": self.__set_download_scope,
             "transcribe": self.check_bool_false,
             "transcription_model": lambda value: self.check_str(value) or "small",
             "transcription_language": self.check_str,
@@ -524,6 +526,13 @@ class Parameter:
                 )
                 return None
         return None
+
+    def __set_download_scope(self, value: str) -> None:
+        scope = self.check_str(value).strip().lower()
+        if scope not in ("all", "video", "gallery", "live_photo"):
+            self.logger.warning(_("download_scope 设置错误，使用默认值 all"))
+            scope = "all"
+        self.download_scope = scope
 
     def __check_max_size(self, max_size: int) -> int:
         max_size = max(max_size, 0)
@@ -885,6 +894,7 @@ class Parameter:
             "proxy_tiktok": self.proxy_tiktok,
             "twc_tiktok": self.twc_tiktok,
             "download": self.download,
+            "download_scope": self.download_scope,
             "transcribe": self.transcribe,
             "transcription_model": self.transcription_model,
             "transcription_language": self.transcription_language,

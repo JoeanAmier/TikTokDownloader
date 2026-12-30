@@ -456,6 +456,12 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
 <td align="center">true</td>
 </tr>
 <tr>
+<td align="center">download_scope</td>
+<td align="center">str</td>
+<td align="center">按作品类型筛选下载范围。<code>all</code> 下载全部，<code>video</code> 仅视频，<code>gallery</code> 仅普通图集，<code>live_photo</code> 仅实况。含实况的混排图集归入实况。被排除作品的音乐和封面也会跳过。数据采集、收藏音乐和直播录制不受此项影响。</td>
+<td align="center">all</td>
+</tr>
+<tr>
 <td align="center">max_size</td>
 <td align="center">int</td>
 <td align="center">作品文件大小限制，单位字节，超出大小限制的作品文件将会跳过下载</td>
@@ -609,6 +615,7 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
   "proxy_tiktok": "参数规则与 proxy 一致",
   "twc_tiktok": "",
   "download": true,
+  "download_scope": "all",
   "max_size": 104857600,
   "chunk": 10485760,
   "timeout": 5,

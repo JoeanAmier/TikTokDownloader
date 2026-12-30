@@ -1,4 +1,4 @@
-from typing import List
+from typing import List, Literal
 
 from pydantic import BaseModel, Field
 
@@ -88,6 +88,7 @@ class Settings(BaseModel):
     proxy_tiktok: str | None = None
     twc_tiktok: str | None = None
     download: bool | None = None
+    download_scope: Literal["all", "video", "gallery", "live_photo"] | None = None
     transcribe: bool | None = None
     transcription_model: str | None = None
     transcription_language: str | None = None

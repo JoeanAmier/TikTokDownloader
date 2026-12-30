@@ -80,6 +80,7 @@ class Settings:
         "proxy_tiktok": "",
         "twc_tiktok": "",
         "download": True,
+        "download_scope": "all",
         "transcribe": False,
         "transcription_model": "small",
         "transcription_language": "",
