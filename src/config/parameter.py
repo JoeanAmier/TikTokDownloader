@@ -1021,7 +1021,17 @@ class Parameter:
     def set_general_params(self, data: dict[str, Any]) -> None:
         for i, j in data.items():
             if j is not None:
-                self.__CHECK[i](j)
+                checked = self.__CHECK[i](j)
+                if i in {
+                    "folder_mode",
+                    "folder_name_format",
+                    "gallery_folder",
+                    "name_format",
+                    "split",
+                    "name_length",
+                    "desc_length",
+                }:
+                    setattr(self, i, checked)
 
     async def set_proxy(self, proxy: str | None, proxy_tiktok: str | None):
         if isinstance(proxy, str):

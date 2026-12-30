@@ -149,6 +149,8 @@ class APIServer(TikTok):
             extract: Settings, token: str = Depends(token_dependency)
         ):
             await self.parameter.set_settings_data(extract.model_dump())
+            self.downloader.configure_folders(self.parameter)
+            self.cache.configure_folders(self.parameter)
             return Settings(**self.parameter.get_settings_data())
 
         @self.server.get(
