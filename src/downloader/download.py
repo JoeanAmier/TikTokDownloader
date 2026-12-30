@@ -66,6 +66,7 @@ class Downloader:
         params: "Parameter",
         server_mode: bool = False,
     ):
+        self.parameter = params
         self.cleaner = params.CLEANER
         self.client: "AsyncSession" = params.client
         self.client_tiktok: "AsyncSession" = params.client_tiktok
@@ -173,6 +174,10 @@ class Downloader:
     ) -> None:
         if not self.download or not data:
             return
+        if type_ in ("detail", "batch"):
+            data = self._select_works(data, self.parameter.download_scope)
+            if not data:
+                return
         self.log.info(_("开始下载作品文件"))
         match type_:
             case "batch":
@@ -185,6 +190,21 @@ class Downloader:
                 await self.run_live(data, tiktok, **kwargs)
             case _:
                 raise ValueError
+
+    @staticmethod
+    def _select_works(data: list[dict], scope: str) -> list[dict]:
+        labels = {"video": _("视频"), "gallery": _("图集"), "live_photo": _("实况")}
+        # 兼容只带本地化 type 的旧数据。提取后切换语言时只更新下载副本的显示名称。
+        legacy = {label: kind for kind, label in labels.items()}
+        selected = []
+        for item in data:
+            kind = item.get("work_type") or legacy.get(item["type"])
+            if scope != "all" and kind != scope:
+                continue
+            if kind in labels and item["type"] != labels[kind]:
+                item = dict(item, type=labels[kind])
+            selected.append(item)
+        return selected
 
     async def run_batch(
         self,
