@@ -535,7 +535,7 @@ class Downloader:
         path = actual_root.with_name(f"{name}.{suffix}")
         mp4 = path.with_suffix(".mp4")
         if key == "music_url":
-            # 作品配乐与视频同名，只有 MP4 配乐需要单独存放。
+            # 作品配乐与视频同名，MP4 和 MOV 配乐需要单独存放。
             mp4 = path.parent / "Music" / mp4.name
         target = _MusicTarget(path, mp4)
         if self.check_deal_music(url := item[key], target, switch):
@@ -548,7 +548,7 @@ class Downloader:
                         type=type_,
                         name=name,
                     ),
-                    id_,
+                    "" if key == "music_url" else id_,  # 配乐不代表作品下载完成
                     suffix,
                 )
             )
@@ -615,7 +615,12 @@ class Downloader:
             return False
         return not any(
             self.is_exists(path)
-            for path in (target.default, target.default.with_suffix(".m4a"), target.mp4)
+            for path in (
+                target.default,
+                target.default.with_suffix(".m4a"),
+                target.mp4,
+                target.mp4.with_suffix(".mov"),
+            )
         )
 
     @Retry.retry
@@ -678,7 +683,11 @@ class Downloader:
                 ):
                     case 1:
                         if isinstance(actual, _MusicTarget):
-                            actual = actual.mp4 if suffix == "mp4" else actual.default
+                            actual = (
+                                actual.mp4
+                                if suffix in {"mp4", "mov"}
+                                else actual.default
+                            )
                             actual.parent.mkdir(exist_ok=True)
                         return await self.download_file(
                             temp,

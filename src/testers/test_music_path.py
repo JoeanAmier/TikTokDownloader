@@ -68,6 +68,7 @@ def test_music_preserves_video(tmp_path, content_type, expected, music_first):
         await downloader.download_video(**params, skipped=set())
         downloader.download_music(**params)
         assert len(tasks) == 2
+        assert tasks[0][4] == "123" and not tasks[1][4]
         if music_first:
             tasks.reverse()
         for task in tasks:
@@ -96,3 +97,31 @@ def test_standalone_mp4_keeps_collection_filename(tmp_path):
     item = {"id": "123", "download": "https://example.invalid/music"}
     asyncio.run(downloader.run_music([item]))
     assert (tmp_path / "Music" / "track.mp4").read_bytes() == b"music"
+
+
+def test_quicktime_music_preserves_existing_mov(tmp_path):
+    downloader = make_downloader("video/quicktime")
+    video = tmp_path / "demo.v1.mov"
+    video.write_bytes(b"video")
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    tasks = []
+    params = dict(
+        tasks=tasks,
+        name="demo.v1",
+        id_="123",
+        item={"music_url": "https://example.invalid/music"},
+        temp_root=cache / "demo.v1",
+        actual_root=tmp_path / "demo.v1",
+    )
+    downloader.download_music(**params)
+    assert asyncio.run(
+        downloader.request_file(
+            *tasks[0], count=SimpleNamespace(downloaded_video=set()), progress=Mock()
+        )
+    )
+    assert video.read_bytes() == b"video"
+    assert (tmp_path / "Music" / video.name).read_bytes() == b"music"
+    tasks.clear()
+    downloader.download_music(**params)
+    assert tasks == []
