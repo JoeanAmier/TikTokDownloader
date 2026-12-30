@@ -21,6 +21,8 @@ from rich.progress import (
 )
 
 from ..custom import (
+    FILE_SIGNATURES,
+    FILE_SIGNATURES_LENGTH,
     MAX_WORKERS,
     PROGRESS,
 )
@@ -415,8 +417,18 @@ class Downloader:
     def is_exists(path: Path) -> bool:
         return path.exists()
 
+    def _check_existing_media(self, path: Path) -> bool:
+        if not self.is_exists(path):
+            if path.suffix != ".mp4":
+                return False
+            path = path.with_suffix(".mov")
+            if not path.is_file():
+                return False
+        self.log.info(f"文件路径: {path.resolve()}", False)
+        return True
+
     async def is_skip(self, id_: str, path: Path) -> bool:
-        return await self.is_downloaded(id_) or self.is_exists(path)
+        return await self.is_downloaded(id_) or self._check_existing_media(path)
 
     async def download_image(
         self,
@@ -449,13 +461,14 @@ class Downloader:
                     )
                 )
                 break
-            elif self.is_exists(p := actual_root.with_name(f"{name}_{index}.{suffix}")):
+            elif self._check_existing_media(
+                p := actual_root.with_name(f"{name}_{index}.{suffix}")
+            ):
                 self.log.info(
                     _("【{type}】{name}_{index} 文件已存在，跳过下载").format(
                         type=type_, name=name, index=index
                     )
                 )
-                self.log.info(f"文件路径: {p.resolve()}", False)
                 skipped.add(id_)
                 continue
             tasks.append(
@@ -499,7 +512,6 @@ class Downloader:
                     type=type_, name=name
                 )
             )
-            self.log.info(f"文件路径: {p.resolve()}", False)
             skipped.add(id_)
             return
         tasks.append(
@@ -712,6 +724,23 @@ class Downloader:
                 self.log.error(f"Headers: {headers}", False)
                 return False
 
+    @staticmethod
+    async def _media_target(cache: Path, actual: Path, response: Response) -> Path:
+        if (
+            response.status_code in (200, 206)
+            and actual.suffix == ".mp4"
+            and not response.headers.get("Content-Type")
+        ):
+            # 断点续传的响应可能不含文件头，写完后再检查完整缓存。
+            async with open(cache, "rb") as f:
+                header = await f.read(FILE_SIGNATURES_LENGTH)
+            if any(
+                ext == "mov" and header.startswith(signature, offset)
+                for offset, signature, ext in FILE_SIGNATURES
+            ):
+                actual = actual.with_suffix(".mov")
+        return actual
+
     async def download_file(
         self,
         cache: Path,
@@ -742,6 +771,7 @@ class Downloader:
                 if buffer:
                     await f.write(bytes(buffer))
                 progress.remove_task(task_id)
+            actual = await self._media_target(cache, actual, response)
         except RequestException as e:
             progress.remove_task(task_id)
             self.log.warning(
@@ -954,12 +984,8 @@ class Downloader:
         headers: dict,
         suffix: str,
     ) -> tuple[int, str]:
-        suffix = (
-            self.__extract_type(
-                headers.get("Content-Type"),
-            )
-            or suffix
-        )
+        if content_type := headers.get("Content-Type"):
+            suffix = self.__extract_type(content_type) or suffix
         length = headers.get(
             "Content-Length",
             0,
