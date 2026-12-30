@@ -189,6 +189,7 @@ class Parameter:
         self.max_pages = self.__check_max_pages(max_pages)
         self.run_command = self.__check_run_command(run_command)
         self.ffmpeg = self.__generate_ffmpeg_object(ffmpeg)
+        self.ffmpeg.set_live_output_format(kwargs.get("live_output_format", "mp4"))
         self.live_qualities = self.__check_live_qualities(live_qualities)
         self.original_quality = self.check_bool_false(original_quality)
         self.douyin_platform = self.check_bool_true(
@@ -273,6 +274,7 @@ class Parameter:
             "run_command": self.__check_run_command,
             "ffmpeg": self.__generate_ffmpeg_object,
             "live_qualities": self.__check_live_qualities,
+            "live_output_format": self.ffmpeg.set_live_output_format,
             "original_quality": self.check_bool_false,
             "douyin_platform": self.check_bool_true,
             "tiktok_platform": self.check_bool_true,
@@ -894,6 +896,7 @@ class Parameter:
             "max_pages": self.max_pages,
             "run_command": " ".join(self.run_command[::-1]),
             "ffmpeg": self.ffmpeg.path or "",
+            "live_output_format": self.ffmpeg.live_output_format,
             "original_quality": self.original_quality,
         }
 
