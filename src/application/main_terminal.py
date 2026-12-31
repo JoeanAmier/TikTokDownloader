@@ -751,9 +751,8 @@ class TikTok:
         )
         prefix = self._generate_prefix(mode)
         suffix = self._generate_suffix(mode)
-        old_mark = (
-            f"{m['MARK']}_{suffix}" if (m := await self.cache.has_cache(id_)) else None
-        )
+        previous = await self.cache.has_cache(id_)
+        old_mark = f"{previous['MARK']}_{suffix}" if previous else None
         root, params, logger = self.record.run(
             self.parameter,
             blank=api,
@@ -789,6 +788,7 @@ class TikTok:
             id_,
             name,
             mark,
+            folder_changes=self.downloader.folder_renames(data, previous, mark, name),
         )
         await self.download_detail_batch(
             data,

@@ -1,5 +1,6 @@
 from asyncio import Semaphore, gather
 from datetime import datetime
+from hashlib import sha256
 from pathlib import Path
 from shutil import move
 from time import time
@@ -77,11 +78,7 @@ class Downloader:
         self.console: "ColorfulConsole" = params.console
         self.root: Path = params.root
         self.folder_name: str = params.folder_name
-        self.name_format: list[str] = params.name_format
-        self.desc_length: int = params.desc_length
-        self.name_length: int = params.name_length
-        self.split: str = params.split
-        self.folder_mode: bool = params.folder_mode
+        self.configure_folders(params)
         self.music: bool = params.music
         self.dynamic_cover: bool = params.dynamic_cover
         self.static_cover: bool = params.static_cover
@@ -109,6 +106,15 @@ class Downloader:
                 server_mode,
             )
         )
+
+    def configure_folders(self, params: "Parameter") -> None:
+        self.name_format: list[str] = params.name_format
+        self.desc_length: int = params.desc_length
+        self.name_length: int = params.name_length
+        self.split: str = params.split
+        self.folder_mode: bool = params.folder_mode
+        self.folder_name_format = params.folder_name_format
+        self.gallery_folder = params.gallery_folder
 
     def init_general_progress(
         self,
@@ -311,6 +317,20 @@ class Downloader:
         )
 
     async def batch_processing(self, data: list[dict], root: Path, **kwargs):
+        created = set()
+        try:
+            await self._batch_processing(data, root, created, **kwargs)
+        finally:
+            # 只尝试移除本批次新建且仍为空的目录。
+            for folder in created:
+                try:
+                    folder.rmdir()
+                except OSError:
+                    pass
+
+    async def _batch_processing(
+        self, data: list[dict], root: Path, created: set[Path], **kwargs
+    ):
         count = SimpleNamespace(
             downloaded_image=set(),
             skipped_image=set(),
@@ -326,10 +346,15 @@ class Downloader:
                 self.desc_length,
             )
             name = self.generate_detail_name(item)
+            separate = self.folder_mode or (
+                self.gallery_folder and item["type"] in (_("图集"), _("实况"))
+            )
             temp_root, actual_root = self.deal_folder_path(
                 root,
                 name,
-                self.folder_mode,
+                separate,
+                self._folder_name(item, name) if separate else "",
+                created=created if separate and not self.folder_mode else None,
             )
             params = {
                 "tasks": tasks,
@@ -395,16 +420,63 @@ class Downloader:
         # 所有网络下载完成后再串行转写，不占用下载信号量。
         await self.transcriber.run(transcription_files)
 
+    def _folder_name(self, item: dict, fallback: str) -> str:
+        if not self.folder_name_format:
+            return fallback
+        parts = [str(item[k]) for k in self.folder_name_format if item.get(k)]
+        name = self.cleaner.filter_name(self.split.join(parts), fallback)
+        return beautify_string(name, self.name_length)
+
+    def folder_renames(
+        self, items: list[dict], old, mark: str, name: str
+    ) -> dict[str, str] | None:
+        if not self.folder_name_format:
+            return None
+        # 用相同的过滤和长度规则重新渲染两份模板，避免替换描述中的同名文本。
+        changes = {}
+        if not old or (old["mark"] == mark and old["name"] == name):
+            return changes
+        for item in items:
+            if not (
+                self.folder_mode
+                or (self.gallery_folder and item["type"] in (_("图集"), _("实况")))
+            ):
+                continue
+            new = dict(item, desc=beautify_string(item["desc"], self.desc_length))
+            previous = new.copy()
+            if new.get("mark") == mark:
+                previous["mark"] = old["mark"]
+            if new.get("nickname") == name:
+                previous["nickname"] = old["name"]
+            before = self._folder_name(previous, self.generate_detail_name(previous))
+            after = self._folder_name(new, self.generate_detail_name(new))
+            # 截断或缺失字段可能让多个作品共用一个目录。遇到歧义则保留。
+            if changes.setdefault(before, after) != after:
+                changes[before] = before
+        return {a: b for a, b in changes.items() if a != b}
+
     def deal_folder_path(
         self,
         root: Path,
         name: str,
         folder_mode: bool = False,
+        folder_name: str = "",
+        created: set[Path] | None = None,
     ) -> tuple[Path, Path]:
-        """生成文件的临时路径和目标路径"""
-        root = self.create_detail_folder(root, name, folder_mode)
-        root.mkdir(exist_ok=True)
-        cache = self.cache.joinpath(name)
+        """目录和文件可不同名。同名文件放在不同目录时，缓存也要分开。"""
+        root = self.create_detail_folder(root, folder_name or name, folder_mode)
+        if created is not None and not root.exists():
+            root.mkdir()
+            created.add(root)
+        else:
+            root.mkdir(exist_ok=True)
+        cache_root = self.cache
+        if folder_mode and (self.gallery_folder or self.folder_name_format):
+            # 父账号不同或目录恰好与文件同名时也不能共用断点文件。
+            key = sha256(str(root.resolve()).encode()).hexdigest()[:16]
+            cache_root = self.cache / key
+            cache_root.mkdir(exist_ok=True)
+        cache = cache_root.joinpath(name)
         actual = root.joinpath(name)
         return cache, actual
 

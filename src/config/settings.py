@@ -69,6 +69,8 @@ class Settings:
         "date_format": "%Y-%m-%d %H:%M:%S",
         "split": "-",
         "folder_mode": False,
+        "folder_name_format": "",
+        "gallery_folder": False,
         "music": False,
         "truncate": 50,
         "storage_format": "",

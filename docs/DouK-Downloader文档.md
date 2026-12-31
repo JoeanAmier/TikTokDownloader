@@ -386,7 +386,19 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
 <tr>
 <td align="center">folder_mode</td>
 <td align="center">bool</td>
-<td align="center">是否将每个作品的文件储存至单独的文件夹，文件夹名称格式与 <code>name_format</code> 参数一致</td>
+<td align="center">是否为所有作品建立独立文件夹。关闭时仍可为图集和实况单独开启 <code>gallery_folder</code></td>
+<td align="center">false</td>
+</tr>
+<tr>
+<td align="center">folder_name_format</td>
+<td align="center">str</td>
+<td align="center">单独指定作品目录名，字段与 <code>name_format</code> 一致，留空则沿用文件名。例如目录用 <code>mark id</code>，文件用 <code>id</code>。账号批量下载时 <code>mark</code> 为配置中的账号标识，非客户端内的私人备注。建议保留 id 来区分不同作品。</td>
+<td align="center">""</td>
+</tr>
+<tr>
+<td align="center">gallery_folder</td>
+<td align="center">bool</td>
+<td align="center">即使 <code>folder_mode</code> 为 false，也为图集和实况建立作品文件夹，视频仍平铺保存</td>
 <td align="center">false</td>
 </tr>
 <tr>
@@ -594,6 +606,8 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
   "date_format": "%Y-%m-%d",
   "split": " ",
   "folder_mode": false,
+  "folder_name_format": "",
+  "gallery_folder": false,
   "music": false,
   "truncate": 32,
   "storage_format": "xlsx",

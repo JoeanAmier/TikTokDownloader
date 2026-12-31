@@ -148,7 +148,14 @@ class APIServer(TikTok):
         async def handle_settings(
             extract: Settings, token: str = Depends(token_dependency)
         ):
-            await self.parameter.set_settings_data(extract.model_dump())
+            # 只改命名时保留其他现有设置；完整表单中的空默认值不应重置连接。
+            supplied = extract.model_dump(exclude_unset=True)
+            if supplied.keys() <= self.parameter.NAMING_OPTIONS:
+                self.parameter.set_general_params(supplied)
+            else:
+                await self.parameter.set_settings_data(extract.model_dump())
+            self.downloader.configure_folders(self.parameter)
+            self.cache.configure_folders(self.parameter)
             return Settings(**self.parameter.get_settings_data())
 
         @self.server.get(
