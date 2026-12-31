@@ -86,14 +86,18 @@ class Cache:
             return True
         root = old_folder
         if data["mark"] != mark:
-            root = self.__rename_folder(old_folder, prefix, suffix, id_, mark)
-            if root is None:
+            root = self.root.joinpath(f"{prefix}{id_}_{mark}_{suffix}")
+            if root.is_symlink() or (root.exists() and not old_folder.samefile(root)):
                 return False
+        # 先处理作品目录。若有目录被占用，保留原账号路径和缓存，供下次重试。
         if folder_changes:
             for old, new in folder_changes.items():
-                source = root / old
+                source = old_folder / old
                 if source.is_dir() and not source.is_symlink():
-                    self.__move_work(source, root / new)
+                    if not self.__move_folder(source, old_folder / new):
+                        return False
+        if root != old_folder and not self.__move_folder(old_folder, root):
+            return False
         for key, value, files, field in (
             ("mark", mark, self.mark, "mark"),
             ("name", name, self.name, "nickname"),
@@ -103,31 +107,17 @@ class Cache:
                 self.__scan_file(solo_mode, root, name, mark, data, key, files, folders)
         return True
 
-    def __rename_folder(
-        self,
-        old_folder: Path,
-        prefix: str,
-        suffix: str,
-        id_: str,
-        mark: str,
-    ):
-        new_folder = self.root.joinpath(f"{prefix}{id_}_{mark}_{suffix}")
-        if new_folder.exists():
-            return None
-        self.__rename(old_folder, new_folder, _("文件夹"))
-        if old_folder.exists() or not new_folder.is_dir():
-            return None
-        self.log.info(f"文件夹 {old_folder} 已重命名为 {new_folder}", False)
-        return new_folder
-
-    def __move_work(self, source: Path, target: Path) -> Path:
-        if target.exists() or source.parent != target.parent:
-            return source
+    def __move_folder(self, source: Path, target: Path) -> bool:
+        if source.parent != target.parent or target.is_symlink():
+            return False
+        if target.exists():
+            # Windows 上仅大小写不同的两个名称可能指向同一目录。
+            return source.samefile(target)
         self.__rename(source, target, _("文件夹"))
         if source.exists() or not target.is_dir():
-            return source
+            return False
         self.log.info(f"文件夹 {source} 重命名为 {target}", False)
-        return target
+        return True
 
     def __scan_file(
         self,
@@ -150,7 +140,8 @@ class Cache:
                     target = folder.name.replace(
                         data[key], name if key == "name" else mark, 1
                     )
-                    folder = self.__move_work(folder, root / target)
+                    if self.__move_folder(folder, root / target):
+                        folder = root / target
                 if rename_files and folder.is_dir():
                     self.__batch_rename(folder, folder.iterdir(), mark, name, key, data)
         if not solo_mode and rename_files:

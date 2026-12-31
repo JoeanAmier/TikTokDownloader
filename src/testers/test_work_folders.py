@@ -187,8 +187,8 @@ def test_live_settings_refresh(tmp_path):
     assert d._folder_name({"nickname": "甲", "id": "1"}, "x") == "甲_1"
 
 
-@pytest.mark.parametrize("blocked", [True, False])
-def test_custom_folder_rename_by_field(tmp_path, monkeypatch, blocked):
+@pytest.mark.parametrize("error", [PermissionError, OSError, None])
+def test_custom_folder_rename_by_field(tmp_path, monkeypatch, error):
     d = setup_download(tmp_path, False, True, ["desc", "nickname"])
     d.name_length = 32
     old = {"name": "旧/昵称很长很长很长很长很长", "mark": "账号"}
@@ -214,11 +214,77 @@ def test_custom_folder_rename_by_field(tmp_path, monkeypatch, blocked):
         read_mapping_data=AsyncMock(return_value=old), update_mapping_data=AsyncMock()
     )
     c = Cache(params, db, False, False)
-    if blocked:
-        monkeypatch.setattr(c, "_Cache__rename", Mock())
+    if error:
+        with monkeypatch.context() as ctx:
+            ctx.setattr(type(root), "rename", Mock(side_effect=error))
+            c.console.input.return_value = "skip"
+            asyncio.run(
+                c.update_cache(False, "UID", "发布", "1", name, "账号", changes)
+            )
+        db.update_mapping_data.assert_not_awaited()
+        assert (root / before / "7.mp4").read_bytes() == b"data"
     asyncio.run(c.update_cache(False, "UID", "发布", "1", name, "账号", changes))
-    assert (root / (before if blocked else after) / "7.mp4").read_bytes() == b"data"
-    db.update_mapping_data.assert_awaited_once()
+    assert (root / after / "7.mp4").read_bytes() == b"data"
+    db.update_mapping_data.assert_awaited_once_with("1", name, "账号")
+
+
+@pytest.fixture
+def folder_cache(tmp_path):
+    params = SimpleNamespace(
+        root=tmp_path,
+        logger=Mock(),
+        console=Mock(),
+        name_format=["id"],
+        folder_name_format=["nickname", "id"],
+        gallery_folder=True,
+    )
+    db = Mock(
+        read_mapping_data=AsyncMock(return_value={"name": "Alice", "mark": "A"}),
+        update_mapping_data=AsyncMock(),
+    )
+    return Cache(params, db, False, False)
+
+
+def test_partial_rename_keeps_old_mapping_until_retry(tmp_path, folder_cache):
+    root = tmp_path / "UID1_A_发布"
+    changes = {"Alice_1": "Bob_1", "Alice_2": "Bob_2"}
+    for folder in ("Alice_1", "Alice_2", "Bob_2"):
+        (root / folder).mkdir(parents=True)
+        (root / folder / "data").write_text(folder)
+
+    def update():
+        asyncio.run(
+            folder_cache.update_cache(False, "UID", "发布", "1", "Bob", "B", changes)
+        )
+
+    update()
+    folder_cache.database.update_mapping_data.assert_not_awaited()
+    assert (root / "Bob_1" / "data").read_text() == "Alice_1"
+    assert (root / "Alice_2" / "data").read_text() == "Alice_2"
+    assert (root / "Bob_2" / "data").read_text() == "Bob_2"
+
+    (root / "Bob_2").rename(tmp_path / "kept")
+    update()
+    new_root = tmp_path / "UID1_B_发布"
+    assert (new_root / "Bob_1" / "data").read_text() == "Alice_1"
+    assert (new_root / "Bob_2" / "data").read_text() == "Alice_2"
+    assert (tmp_path / "kept" / "data").read_text() == "Bob_2"
+    folder_cache.database.update_mapping_data.assert_awaited_once_with("1", "Bob", "B")
+
+
+def test_case_only_rename_accepts_the_same_directory(tmp_path, folder_cache):
+    root = tmp_path / "UID1_A_发布"
+    (root / "Alice_1").mkdir(parents=True)
+    (root / "Alice_1" / "data").touch()
+    asyncio.run(
+        folder_cache.update_cache(
+            False, "UID", "发布", "1", "alice", "A", {"Alice_1": "alice_1"}
+        )
+    )
+    assert (root / "alice_1" / "data").is_file()
+    folder_cache.database.update_mapping_data.assert_awaited_once_with(
+        "1", "alice", "A"
+    )
 
 
 def test_repeated_label_only_changes_template_field(tmp_path):
