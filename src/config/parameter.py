@@ -190,6 +190,7 @@ class Parameter:
         self.run_command = self.__check_run_command(run_command)
         self.ffmpeg = self.__generate_ffmpeg_object(ffmpeg)
         self.ffmpeg.set_live_output_format(kwargs.get("live_output_format", "mp4"))
+        self._live_format_requested = self._live_format_applied = 0
         self.live_qualities = self.__check_live_qualities(live_qualities)
         self.original_quality = self.check_bool_false(original_quality)
         self.douyin_platform = self.check_bool_true(
@@ -922,7 +923,18 @@ class Parameter:
                 "cookie_tiktok",
             ),
         )
-        self.set_browser_info(
+        live_format = data.pop("live_output_format", None)
+        if live_format is not None:
+            self._live_format_requested += 1
+            request = self._live_format_requested
+        await self.__apply_remaining_settings(data)
+        # 只让后续成功的格式更新取代仍在等待的请求。
+        if live_format is not None and request > self._live_format_applied:
+            self.ffmpeg.set_live_output_format(live_format)
+            self._live_format_applied = request
+
+    async def __apply_remaining_settings(self, data: dict) -> None:
+        browser_changed = self.set_browser_info(
             data.pop(
                 "browser_info",
             ),
@@ -937,6 +949,7 @@ class Parameter:
             data.pop(
                 "proxy_tiktok",
             ),
+            browser_changed,
         )
         self.set_general_params(data)
 
@@ -1013,7 +1026,11 @@ class Parameter:
             if j is not None:
                 self.__CHECK[i](j)
 
-    async def set_proxy(self, proxy: str | None, proxy_tiktok: str | None):
+    async def set_proxy(
+        self, proxy: str | None, proxy_tiktok: str | None, browser_changed: bool = True
+    ):
+        if not browser_changed and proxy is None and proxy_tiktok is None:
+            return
         if isinstance(proxy, str):
             self.proxy: str | None = self.__check_proxy(
                 proxy,
@@ -1041,27 +1058,24 @@ class Parameter:
     ) -> dict:
         return browser_info | new_info
 
-    def set_browser_info(self, browser_info: dict, browser_info_tiktok: dict):
-        self.impersonate = browser_info.pop(
-            "impersonate",
-            IMPERSONATE,
-        )
-        self.impersonate_tiktok = browser_info_tiktok.pop(
-            "impersonate",
-            IMPERSONATE,
-        )
-        self.user_agent = get_ua_sync(self.impersonate)
-        self.user_agent_tiktok = get_ua_sync(self.impersonate_tiktok)
-        self.browser_info = self.merge_browser_info(
-            self.browser_info,
-            browser_info or {},
-        )
-        self.browser_info_tiktok = self.merge_browser_info(
-            self.browser_info_tiktok,
-            browser_info_tiktok or {},
-        )
-        self.__set_browser_info(self.browser_info)
-        self.__set_browser_info_tiktok(self.browser_info_tiktok)
+    def set_browser_info(
+        self, browser_info: dict | None, browser_info_tiktok: dict | None
+    ) -> bool:
+        if browser_info is not None:
+            self.impersonate = browser_info.pop("impersonate", IMPERSONATE)
+            self.user_agent = get_ua_sync(self.impersonate)
+            self.browser_info = self.merge_browser_info(self.browser_info, browser_info)
+            self.__set_browser_info(self.browser_info)
+        if browser_info_tiktok is not None:
+            self.impersonate_tiktok = browser_info_tiktok.pop(
+                "impersonate", IMPERSONATE
+            )
+            self.user_agent_tiktok = get_ua_sync(self.impersonate_tiktok)
+            self.browser_info_tiktok = self.merge_browser_info(
+                self.browser_info_tiktok, browser_info_tiktok
+            )
+            self.__set_browser_info_tiktok(self.browser_info_tiktok)
+        return browser_info is not None or browser_info_tiktok is not None
 
     @staticmethod
     def check_str(value: str) -> str:
