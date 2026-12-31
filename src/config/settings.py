@@ -91,6 +91,7 @@ class Settings:
         "run_command": "",
         "ffmpeg": "",
         "live_qualities": "",
+        "live_output_format": "mp4",
         "original_quality": False,
         "douyin_platform": True,
         "tiktok_platform": True,

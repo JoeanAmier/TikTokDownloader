@@ -498,6 +498,12 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
 <td align="center">无</td>
 </tr>
 <tr>
+<td align="center">live_output_format</td>
+<td align="center">str</td>
+<td align="center">直播录制默认使用普通 <code>mp4</code>。设为 <code>fmp4</code> 可按关键帧写入分片，适用于 AAC 音频或无音频的直播。两种模式均保存为 <code>.mp4</code>，部分播放器不支持分片格式。</td>
+<td align="center">mp4</td>
+</tr>
+<tr>
 <td align="center">live_qualities</td>
 <td align="center">str</td>
 <td align="center"><a href="#supplement"><sup>3</sup></a>下载直播时的默认清晰度，支持设置为清晰度或者序号；当设置了该参数时，获取直播拉流地址将会直接下载指定清晰度的直播文件，不再提示输入清晰度；参数示例：<code>FULL_HD1</code>、<code>HD1</code>、<code>1</code>、<code>2</code> 等</td>
@@ -617,6 +623,7 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
   "run_command": "6 2 1",
   "ffmpeg": "C:\\DouK-Downloader\\ffmpeg.exe",
   "live_qualities": "1",
+  "live_output_format": "mp4",
   "original_quality": true,
   "douyin_platform": true,
   "tiktok_platform": true,
@@ -898,7 +905,7 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
 <li>程序询问是否下载直播时，输入直播清晰度或者对应序号即可下载，例如：下载最高清晰度输入 <code>FULL_HD1</code> 或者 <code>1</code> 均可。</li>
 <li><del>程序调用内置下载器下载的直播文件，视频时长会显示为直播总时长，实际视频内容从下载时间开始，靠后部分的片段无法播放。</del></li>
 <li>直播视频会下载至 <code>root</code> 参数路径下的 <code>Live</code> 文件夹。</li>
-<li>按下 <code>Ctrl + C</code> 终止程序或 <code>ffmpeg</code> 并不会导致已下载文件丢失或损坏，但无法继续下载。</li>
+<li>停止录制时请在 <code>ffmpeg</code> 窗口按 <code>q</code> 并等待写入完成。强制中断可能使普通 MP4 无法播放。设置 <code>"live_output_format": "fmp4"</code> 后，已写完的分片通常仍可播放，尚未写完的部分可能丢失。</li>
 </ul>
 <h3>采集作品评论数据(抖音)</h3>
 <p><strong>评论回复采集功能暂不开放！</strong></p>
@@ -1186,7 +1193,7 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
 <li>程序询问是否下载直播时，输入直播清晰度或者对应序号即可下载，例如：下载最高清晰度输入 <code>FULL_HD1</code> 或者 <code>1</code> 均可。</li>
 <li><del>程序调用内置下载器下载的直播文件，视频时长会显示为直播总时长，实际视频内容从下载时间开始，靠后部分的片段无法播放。</del></li>
 <li>直播视频会下载至 <code>root</code> 参数路径下的 <code>Live</code> 文件夹。</li>
-<li>按下 <code>Ctrl + C</code> 终止程序或 <code>ffmpeg</code> 并不会导致已下载文件丢失或损坏，但无法继续下载。</li>
+<li>停止录制时请在 <code>ffmpeg</code> 窗口按 <code>q</code> 并等待写入完成。强制中断可能使普通 MP4 无法播放。设置 <code>"live_output_format": "fmp4"</code> 后，已写完的分片通常仍可播放，尚未写完的部分可能丢失。</li>
 </ul>
 <h2>后台监听模式</h2>
 <h3>剪贴板监听下载</h3>

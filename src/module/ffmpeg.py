@@ -31,6 +31,7 @@ class FFMPEG:
 
     def __init__(self, path: str):
         self.path = self.__check_ffmpeg_path(Path(path))
+        self.live_output_format = "mp4"
         self.support = {
             "Darwin": self.generate_command_darwin,
             "Linux": self.generate_command_linux,
@@ -81,6 +82,9 @@ class FFMPEG:
 
     def __check_ffmpeg_path(self, path: Path):
         return self.__check_system_ffmpeg() or self.__check_system_ffmpeg(path)
+
+    def set_live_output_format(self, value: str) -> None:
+        self.live_output_format = "fmp4" if value == "fmp4" else "mp4"
 
     def download(self, data: list[tuple], proxy, user_agent):
         for u, p in data:
@@ -142,6 +146,16 @@ class FFMPEG:
         if proxy:
             for insert_index, item in enumerate(("-http_proxy", proxy), start=2):
                 command.insert(insert_index, item)
+        if self.live_output_format == "fmp4":
+            # 让 FFmpeg 用第一段生成 moov，按需转换 ADTS，不强制所有音轨经过 AAC 过滤器。
+            command.extend(
+                [
+                    "-movflags",
+                    "+frag_keyframe+default_base_moof",
+                    "-flush_packets",
+                    "1",
+                ]
+            )
         command.append(f'"{file}"')
         return command
 

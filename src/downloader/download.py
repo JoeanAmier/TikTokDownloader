@@ -66,6 +66,7 @@ class Downloader:
         params: "Parameter",
         server_mode: bool = False,
     ):
+        self.parameter = params
         self.cleaner = params.CLEANER
         self.client: "AsyncSession" = params.client
         self.client_tiktok: "AsyncSession" = params.client_tiktok
@@ -95,7 +96,6 @@ class Downloader:
         self.max_retry: int = params.max_retry
         self.recorder: "DownloadRecorder" = params.recorder
         self.timeout: int | float = params.timeout
-        self.ffmpeg: "FFMPEG" = params.ffmpeg
         self.cache: Path = params.cache
         self.truncate: int = params.truncate
         self.transcriber = Transcriber(
@@ -259,6 +259,10 @@ class Downloader:
         await self.downloader_chart(
             tasks, SimpleNamespace(), self.general_progress_object(), **kwargs
         )
+
+    @property
+    def ffmpeg(self) -> "FFMPEG":
+        return self.parameter.ffmpeg
 
     async def run_live(
         self,
