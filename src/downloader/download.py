@@ -842,7 +842,21 @@ class Downloader:
                 data["id"],
             ),
             length=self.name_length,
+            suffix=self._detail_suffix(data),
+            fallback=str(data["id"]),
         )
+
+    def _detail_suffix(self, data: dict) -> str:
+        """同一作品共用名称，按最长的序号和扩展名预留空间。"""
+        downloads = data.get("downloads")
+        if isinstance(downloads, (list, tuple)) and downloads:
+            extension = "mp4" if data.get("type") == _("实况") else "jpeg"
+            return f"_{len(downloads)}.{extension}"
+        if (data.get("static_cover") and self.static_cover) or (
+            data.get("dynamic_cover") and self.dynamic_cover
+        ):
+            return ".jpeg"  # .webp 与 .jpeg 等长
+        return ".mp4"
 
     def generate_music_name(self, data: dict) -> str:
         """生成音乐文件名称"""
