@@ -43,6 +43,9 @@ def beautify_string(
 
 def _fits_filename(filename: str) -> bool:
     """Windows 按 UTF-16 代码单元计数，其他系统按文件系统编码的字节数计数。"""
-    if platform.system() == "Windows":
-        return len(filename.encode("utf-16-le")) // 2 <= 255
-    return len(fsencode(filename)) <= 255
+    try:
+        if platform.system() == "Windows":
+            return len(filename.encode("utf-16-le")) // 2 <= 255
+        return len(fsencode(filename)) <= 255
+    except UnicodeEncodeError:
+        return False

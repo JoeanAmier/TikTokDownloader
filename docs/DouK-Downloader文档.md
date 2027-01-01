@@ -368,7 +368,7 @@ built with gcc 14.2.0 (crosstool-NG 1.27.0.18_7458341)
 <tr>
 <td align="center">name_length</td>
 <td align="center">int</td>
-<td align="center">作品文件名的长度上限。超出时折叠中间内容。若加上序号和扩展名后仍超过 255 个 UTF-16 代码单元（Windows）或 255 字节（其他系统，按文件系统编码计算），则改用作品 ID 命名。</td>
+<td align="center">作品文件名的长度上限。超出时折叠中间内容。若文件系统无法编码，或加上序号和扩展名后仍超过 255 个 UTF-16 代码单元（Windows）或 255 字节（其他系统，按文件系统编码计算），则改用作品 ID 命名。若与同批自定义名称冲突，在 ID 后追加 -1、-2 等序号。</td>
 <td align="center">128</td>
 </tr>
 <tr>

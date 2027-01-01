@@ -320,12 +320,7 @@ class Downloader:
             skipped_live=set(),
         )
         tasks = []
-        for item in data:
-            item["desc"] = beautify_string(
-                item["desc"],
-                self.desc_length,
-            )
-            name = self.generate_detail_name(item)
+        for item, name in self._named_details(data):
             temp_root, actual_root = self.deal_folder_path(
                 root,
                 name,
@@ -833,6 +828,29 @@ class Downloader:
         folder = self.root.joinpath(folder_name)
         folder.mkdir(exist_ok=True)
         return folder
+
+    def _named_details(self, data: list[dict]):
+        """先保留本批自定义名称，再为重名的作品 ID 分配序号。"""
+        details = []
+        reserved = set()
+        for item in data:
+            item["desc"] = beautify_string(item["desc"], self.desc_length)
+            name = self.generate_detail_name(item)
+            details.append((item, name))
+            if name != str(item["id"]):
+                reserved.add(name)
+
+        for item, name in details:
+            if name == str(item["id"]) and reserved:
+                downloads = item.get("downloads")
+                size = len(downloads) if isinstance(downloads, (list, tuple)) else 0
+                index = 0
+                while name in reserved or any(
+                    f"{name}_{i}" in reserved for i in range(1, size + 1)
+                ):
+                    index += 1
+                    name = f"{item['id']}-{index}"
+            yield item, name
 
     def generate_detail_name(self, data: dict) -> str:
         """生成作品文件名称"""
