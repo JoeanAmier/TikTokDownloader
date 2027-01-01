@@ -320,12 +320,7 @@ class Downloader:
             skipped_live=set(),
         )
         tasks = []
-        for item in data:
-            item["desc"] = beautify_string(
-                item["desc"],
-                self.desc_length,
-            )
-            name = self.generate_detail_name(item)
+        for item, name in self._named_details(data):
             temp_root, actual_root = self.deal_folder_path(
                 root,
                 name,
@@ -834,6 +829,29 @@ class Downloader:
         folder.mkdir(exist_ok=True)
         return folder
 
+    def _named_details(self, data: list[dict]):
+        """先保留本批自定义名称，再为重名的作品 ID 分配序号。"""
+        details = []
+        reserved = set()
+        for item in data:
+            item["desc"] = beautify_string(item["desc"], self.desc_length)
+            name = self.generate_detail_name(item)
+            details.append((item, name))
+            if name != str(item["id"]):
+                reserved.add(name)
+
+        for item, name in details:
+            if name == str(item["id"]) and reserved:
+                downloads = item.get("downloads")
+                size = len(downloads) if isinstance(downloads, (list, tuple)) else 0
+                index = 0
+                while name in reserved or any(
+                    f"{name}_{i}" in reserved for i in range(1, size + 1)
+                ):
+                    index += 1
+                    name = f"{item['id']}-{index}"
+            yield item, name
+
     def generate_detail_name(self, data: dict) -> str:
         """生成作品文件名称"""
         return beautify_string(
@@ -842,7 +860,21 @@ class Downloader:
                 data["id"],
             ),
             length=self.name_length,
+            suffix=self._detail_suffix(data),
+            fallback=str(data["id"]),
         )
+
+    def _detail_suffix(self, data: dict) -> str:
+        """同一作品共用名称，按最长的序号和扩展名预留空间。"""
+        downloads = data.get("downloads")
+        if isinstance(downloads, (list, tuple)) and downloads:
+            extension = "mp4" if data.get("type") == _("实况") else "jpeg"
+            return f"_{len(downloads)}.{extension}"
+        if (data.get("static_cover") and self.static_cover) or (
+            data.get("dynamic_cover") and self.dynamic_cover
+        ):
+            return ".jpeg"  # .webp 与 .jpeg 等长
+        return ".mp4"
 
     def generate_music_name(self, data: dict) -> str:
         """生成音乐文件名称"""
